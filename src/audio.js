@@ -16,7 +16,7 @@ export function setSetting(key, on) {
   if (key === 'voice' && !on) Voice.stop();
 }
 
-let ac = null, master, sfxBus, musicBus, echo, verb, ambBus;
+let ac = null, master, sfxBus, musicBus, echo, verb, ambBus, pumpBus, panL, panR;
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 function build() {
@@ -43,6 +43,13 @@ function build() {
   const mSend = ac.createGain(); mSend.gain.value = 0.35; musicBus.connect(mSend).connect(verb);
   const sSend = ac.createGain(); sSend.gain.value = 0.12; sfxBus.connect(sSend).connect(verb);
   ambBus = ac.createGain(); ambBus.gain.value = settings.sfx ? 1 : 0; ambBus.connect(master);
+  // music layers that "pump": they dip on every kick drum and swell back (sidechain feel)
+  pumpBus = ac.createGain(); pumpBus.gain.value = 1; pumpBus.connect(musicBus);
+  // the arpeggio bounces between left and right so the music feels wide on headphones
+  panL = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain();
+  panR = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain();
+  if (panL.pan) { panL.pan.value = -0.5; panR.pan.value = 0.5; }
+  panL.connect(pumpBus); panR.connect(pumpBus);
 }
 
 // Browsers only allow sound after the player touches the page.
@@ -176,6 +183,13 @@ export const Sfx = {
     [523, 659, 784, 1047, 784, 1047].forEach((f, i) => osc('triangle', f, f, t + i * 0.1, i === 5 ? 0.6 : 0.14, 0.09, sfxBus, { toEcho: 0.4 }));
     osc('sawtooth', 131, 131, t + 0.5, 0.6, 0.04, sfxBus, { filter: { type: 'lowpass', freq: 900 } });
   },
+  speedUp() { // a rising whoosh and a bright two-note chime when the run gets faster
+    if (!ready()) return; const t = now();
+    noise(t, 0.7, 0.14, { type: 'bandpass', f0: 400, f1: 5200, q: 1.6, attack: 0.25 });
+    osc('sawtooth', 220, 880, t, 0.6, 0.035, sfxBus, { attack: 0.3, filter: { type: 'lowpass', freq: 2600 } });
+    osc('triangle', 1175, 1175, t + 0.55, 0.22, 0.07, sfxBus, { toEcho: 0.5 });
+    osc('triangle', 1568, 1568, t + 0.66, 0.35, 0.07, sfxBus, { toEcho: 0.5 });
+  },
   lose() { if (!ready()) return; const t = now(); [392, 370, 349, 262].forEach((f, i) => osc('triangle', f, f * (i === 3 ? 0.8 : 1), t + i * 0.22, 0.3, 0.08)); },
 };
 
@@ -188,10 +202,11 @@ const LEVEL_CHORDS = [CHORDS, [[50, 53, 57], [46, 50, 53], [53, 57, 60], [48, 52
 const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
 
 export const Music = {
-  mode: 'off', bpm: 92, step: 0, nextT: 0, timer: null, intensity: 0, ducked: false, paused: false,
+  mode: 'off', bpm: 92, baseBpm: 92, speed: 1, step: 0, nextT: 0, timer: null, intensity: 0, ducked: false, paused: false,
   play(mode, level = 0) {
     if (!ac) return;
     this.mode = mode; this.level = level; this.bpm = mode === 'menu' ? 92 : [112, 122, 132][level] || 120;
+    this.baseBpm = this.bpm; this.speed = 1;
     this.step = 0; this.nextT = ac.currentTime + 0.08; this.intensity = 0; this.paused = false;
     if (!this.timer) this.timer = setInterval(() => this.tick(), 25);
     this.apply();
@@ -200,6 +215,8 @@ export const Music = {
   pause(p) { this.paused = p; this.apply(); },
   duck(d) { this.ducked = d; this.apply(); },
   setIntensity(v) { this.intensity = Math.max(0, Math.min(1, v)); },
+  // running speed (1 = level start, 1.3 = top speed) pushes the tempo up with it
+  setSpeed(k) { if (this.mode !== 'level') return; this.speed = k; this.bpm = this.baseBpm * (1 + (k - 1) * 0.6); },
   apply() {
     if (!ac) return;
     const on = settings.music && this.mode !== 'off';
@@ -226,21 +243,44 @@ export const Music = {
       if (i % 4 === 2) noise(t, 0.03, 0.012, { type: 'highpass', f0: 7000, out: musicBus });
       return;
     }
-    // pad: a soft wide chord under everything, held for the bar
-    if (i === 0) chord.forEach((n, k) => osc('sawtooth', midi(n) * (k === 1 ? 1.003 : 1), midi(n), t, spb * 16, 0.016, musicBus, { attack: 0.5, filter: { type: 'lowpass', freq: 700 + I * 900, q: 0.7 } }));
-    // bass: driving 8ths with an octave pop
+    // how far into the speed ramp we are (0 at the start, 1 at top speed): adds layers as you go faster
+    const S = Math.max(0, Math.min(1, (this.speed - 1) / 0.3));
+    const half = spb * 8;
+    // pad: a soft wide chord under everything, held for the bar (through the pump bus)
+    if (i === 0) chord.forEach((n, k) => osc('sawtooth', midi(n) * (k === 1 ? 1.004 : 1), midi(n), t, spb * 16, 0.017, pumpBus, { attack: 0.45, filter: { type: 'lowpass', freq: 700 + I * 900 + S * 700, q: 0.7 } }));
+    // bass: driving 8ths with an octave pop, plus a sub an octave below
     if (i % 2 === 0) {
       const n = chord[0] - 24 + (i % 8 === 6 ? 12 : 0);
-      osc('sawtooth', midi(n), midi(n), t, spb * 1.6, 0.07, musicBus, { filter: { type: 'lowpass', freq: 420 + I * 500, q: 4 } });
+      osc('sawtooth', midi(n), midi(n), t, spb * 1.6, 0.07, pumpBus, { filter: { type: 'lowpass', freq: 420 + I * 500 + S * 400, q: 4 } });
+      if (i % 4 === 0) osc('sine', midi(chord[0] - 36), midi(chord[0] - 36), t, spb * 3.5, 0.1, pumpBus);
     }
-    // arp: 16ths over the chord, brighter when the Hunter is close
+    // arp: 16ths over the chord, bouncing left/right, brighter when the Hunter is close
     const arp = [0, 1, 2, 1, 2, 0, 1, 2][i % 8];
-    const an = chord[arp] + 12 + (i >= 8 && I > 0.5 ? 12 : 0);
-    osc('square', midi(an), midi(an), t, spb * 0.9, 0.022 + I * 0.012, musicBus, { filter: { type: 'lowpass', freq: 1200 + I * 2600 }, toEcho: 0.25 });
-    // drums
-    if (i % 4 === 0 || (I > 0.6 && i === 14)) osc('sine', 150, 42, t, 0.18, 0.32, musicBus);
-    if (i === 4 || i === 12) noise(t, 0.14, 0.09, { type: 'bandpass', f0: 1800, q: 0.7, out: musicBus });
-    if (i % 2 === 1 || I > 0.35) noise(t, 0.035, i % 2 ? 0.03 : 0.015, { type: 'highpass', f0: 8000, out: musicBus });
+    const an = chord[arp] + 12 + (i >= 8 && (I > 0.5 || S > 0.6) ? 12 : 0);
+    osc('square', midi(an), midi(an), t, spb * 0.9, 0.02 + I * 0.012, i % 2 ? panR : panL, { filter: { type: 'lowpass', freq: 1200 + I * 2600 + S * 1200 }, toEcho: 0.25 });
+    // lead hook: a short melody that joins once you speed up (or the Hunter gets close)
+    if ((S > 0.3 || I > 0.55) && [0, 3, 6, 10, 12].includes(i)) {
+      const hook = [chord[2] + 12, chord[1] + 12, chord[0] + 12, chord[1] + 12, chord[2] + 24][[0, 3, 6, 10, 12].indexOf(i)];
+      osc('sawtooth', midi(hook), midi(hook), t, spb * (i === 12 ? 3 : 1.8), 0.026, musicBus, { attack: 0.01, filter: { type: 'lowpass', freq: 2200 + S * 1500, q: 2 }, toEcho: 0.45 });
+    }
+    // drums: a punchy kick (click + body), a snare with a tone and a crack, hats that open up with speed
+    const kick = i % 4 === 0 || (I > 0.6 && i === 14) || (S > 0.7 && i === 10);
+    if (kick) {
+      osc('sine', 160, 40, t, 0.22, 0.36, musicBus);
+      noise(t, 0.012, 0.08, { type: 'highpass', f0: 3000, out: musicBus, attack: 0.001 });
+      pumpBus.gain.cancelScheduledValues(t);
+      pumpBus.gain.setValueAtTime(0.45, t);
+      pumpBus.gain.linearRampToValueAtTime(1, t + spb * 2.6);
+    }
+    if (i === 4 || i === 12) {
+      osc('triangle', 200, 150, t, 0.09, 0.09, musicBus);
+      noise(t, 0.18, 0.11, { type: 'bandpass', f0: 2000, f1: 1400, q: 0.8, out: musicBus });
+    }
+    if (S > 0.5 && i === 15) noise(t, 0.08, 0.07, { type: 'bandpass', f0: 2200, q: 0.8, out: musicBus }); // ghost snare
+    if (i % 2 === 1 || I > 0.35 || S > 0.4) noise(t, 0.035, i % 2 ? 0.03 : 0.015, { type: 'highpass', f0: 8000, out: musicBus });
+    if (S > 0.2 && i % 4 === 2) noise(t, 0.16, 0.025, { type: 'highpass', f0: 6500, out: musicBus }); // open hat
+    // riser into the next bar when you are flying
+    if (S > 0.5 && i === 8 && bar === 3) noise(t, half, 0.05, { type: 'bandpass', f0: 600, f1: 6000, q: 1.2, out: musicBus, attack: half * 0.9 });
     // alarm stab when the Hunter is very close
     if (I > 0.75 && i % 8 === 0) osc('square', midi(81), midi(80), t, spb * 2, 0.02, musicBus, { filter: { type: 'lowpass', freq: 2400 } });
   },
@@ -263,11 +303,22 @@ export const Ambience = {
       return { f, g };
     };
     const wind = loop('lowpass', 420), rain = loop('highpass', 1200), patter = loop('bandpass', 3400, 1.4), city = loop('lowpass', 160);
+    const rush = loop('bandpass', 700, 0.9); // air rushing past your ears; louder and brighter as you speed up
     const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 0.13; lg.gain.value = 260; lfo.connect(lg).connect(wind.f.frequency); lfo.start();
-    this.nodes = { wind, rain, patter, city };
+    this.nodes = { wind, rain, patter, city, rush };
     this.apply();
   },
   set(w) { Object.assign(this.want, w); this.apply(); },
+  rushLevel: 0,
+  setRush(v) { // 0 = level start speed, 1 = top speed
+    v = Math.max(0, Math.min(1, v));
+    if (Math.abs(v - this.rushLevel) < 0.02 && v !== 0) return;
+    this.rushLevel = v;
+    if (!this.nodes) return;
+    const T = ac.currentTime, n = this.nodes.rush;
+    n.g.gain.setTargetAtTime(0.012 + 0.07 * v, T, 0.4);
+    n.f.frequency.setTargetAtTime(700 + 2200 * v, T, 0.4);
+  },
   apply() {
     if (!this.nodes) return;
     const T = ac.currentTime, n = this.nodes, w = this.want;

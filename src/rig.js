@@ -401,7 +401,13 @@ export const OUTFITS = {
     shoe: '#1d1a24', shoeFar: '#141119', accent: '#ff3b5c', sole: '#0b0910', coat: true, cap: '#151019', hair: '#1a1210', rim: 'rgba(255,120,140,0.5)' },
 };
 
-function capsule(ctx, a, b, ra, rb, col) {
+// Light comes from the moon/sun, up and behind the camera on the left. LIGHT is in the
+// character's local space (it flips with the direction they face), set at the start of each draw.
+let LIGHT = [-0.5, -0.86];
+
+// A limb segment drawn as a rounded 3D cylinder: base colour, then a lit edge, a soft core
+// and a shadowed edge across its width, so arms and legs look round instead of flat.
+function capsule(ctx, a, b, ra, rb, col, shade = true) {
   const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1e-3;
   const nx = -dy / d, ny = dx / d;
   ctx.fillStyle = col;
@@ -411,10 +417,26 @@ function capsule(ctx, a, b, ra, rb, col) {
   ctx.moveTo(a[0] + ra, a[1]); ctx.arc(a[0], a[1], ra, 0, TAU);
   ctx.moveTo(b[0] + rb, b[1]); ctx.arc(b[0], b[1], rb, 0, TAU);
   ctx.fill();
+  if (!shade) return;
+  const s = nx * LIGHT[0] + ny * LIGHT[1] >= 0 ? 1 : -1; // which edge faces the light
+  const r = Math.max(ra, rb), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+  const g = ctx.createLinearGradient(mx + nx * r * s, my + ny * r * s, mx - nx * r * s, my - ny * r * s);
+  g.addColorStop(0, 'rgba(255,255,255,0.30)'); g.addColorStop(0.3, 'rgba(255,255,255,0.06)');
+  g.addColorStop(0.6, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.38)');
+  ctx.fillStyle = g; ctx.fill();
+}
+
+// A sphere: radial gradient with the highlight toward the light.
+function sphere(ctx, c, r, col) {
+  ctx.fillStyle = col; ctx.beginPath(); ctx.arc(c[0], c[1], r, 0, TAU); ctx.fill();
+  const g = ctx.createRadialGradient(c[0] + LIGHT[0] * r * 0.45, c[1] + LIGHT[1] * r * 0.45, r * 0.1, c[0], c[1], r);
+  g.addColorStop(0, 'rgba(255,255,255,0.32)'); g.addColorStop(0.55, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(0,0,0,0.35)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(c[0], c[1], r, 0, TAU); ctx.fill();
 }
 
 function drawDressed(ctx, L, x, y, facing, style) {
   const O = OUTFITS[style.outfit], sc = style.scale || 1;
+  LIGHT = [-0.5 * facing, -0.86];
   ctx.save();
   ctx.translate(x, y); ctx.scale(facing * sc, sc);
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -481,7 +503,13 @@ function drawDressed(ctx, L, x, y, facing, style) {
   ctx.quadraticCurveTo(...P(L.hip, up, fw, 12, 6.2), ...shF);
   ctx.quadraticCurveTo(...P(L.chest, up, null, 5), ...shB);
   ctx.quadraticCurveTo(...P(L.hip, up, fw, 12, -6.6), ...hemB); ctx.fill();
-  ctx.save(); ctx.clip();  // back-side shading and a waistband
+  ctx.save(); ctx.clip();  // round-body shading, back-side shading and a waistband
+  {
+    const mid = P(L.hip, up, null, ul * 0.5), s = fw[0] * LIGHT[0] + fw[1] * LIGHT[1] >= 0 ? 1 : -1;
+    const g = ctx.createLinearGradient(...P(mid, fw, null, 7 * s), ...P(mid, fw, null, -7 * s));
+    g.addColorStop(0, 'rgba(255,255,255,0.26)'); g.addColorStop(0.35, 'rgba(255,255,255,0.04)'); g.addColorStop(1, 'rgba(0,0,0,0.4)');
+    ctx.fillStyle = g; ctx.fillRect(-60, -120, 120, 140);
+  }
   ctx.fillStyle = O.topShade; ctx.globalAlpha = 0.55;
   ctx.beginPath(); ctx.moveTo(...hemB); ctx.lineTo(...shB); ctx.lineTo(...P(L.chest, up, fw, 0, -1.5)); ctx.lineTo(...P(L.hip, up, fw, 0, -2)); ctx.fill();
   ctx.globalAlpha = 1;
@@ -497,16 +525,19 @@ function drawDressed(ctx, L, x, y, facing, style) {
       ctx.lineWidth = 3.4 - i * 0.45; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(nx, ny); ctx.stroke(); px = nx; py = ny;
     }
   }
+  // rim light: a thin bright edge on the side away from the camera light, like a city backlight
+  ctx.strokeStyle = O.rim; ctx.lineWidth = 1.2; ctx.beginPath();
+  ctx.moveTo(...hemB); ctx.quadraticCurveTo(...P(L.hip, up, fw, 12, -6.6), ...shB); ctx.stroke();
   // neck and head
   capsule(ctx, P(L.chest, up, null, -1), L.neck, 2.6, 2.3, O.skin);
   const H0 = L.head, R = HEAD_R;
   if (O.hood) {
-    ctx.fillStyle = O.topFar; ctx.beginPath(); ctx.arc(...P(H0, hf, hu, -1.2, 0.6), R + 2, 0, TAU); ctx.fill();
-    ctx.fillStyle = O.skin; ctx.beginPath(); ctx.arc(...P(H0, hf, null, 1.3), R - 0.8, 0, TAU); ctx.fill();
+    sphere(ctx, P(H0, hf, hu, -1.2, 0.6), R + 2, O.topFar);
+    sphere(ctx, P(H0, hf, null, 1.3), R - 0.8, O.skin);
     ctx.strokeStyle = O.top; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(...P(H0, hf, hu, -1.2, 0.6), R + 1, ha - 0.2 + Math.PI, ha + 1.6 + Math.PI); ctx.stroke();
     ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(...P(H0, hf, null, 1.3), R - 0.6, ha - 2.4, ha - 0.9); ctx.stroke();
   } else {
-    ctx.fillStyle = O.skin; ctx.beginPath(); ctx.arc(H0[0], H0[1], R, 0, TAU); ctx.fill();
+    sphere(ctx, H0, R, O.skin);
     ctx.fillStyle = O.hair; ctx.beginPath(); ctx.arc(H0[0], H0[1], R + 0.3, ha - Math.PI * 0.85, ha + 0.2); ctx.closePath(); ctx.fill();
   }
   // face: nose, eye (or the Hunter's tinted glasses), ear

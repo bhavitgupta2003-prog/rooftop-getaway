@@ -2,7 +2,7 @@
 import { Sfx, Music, Voice, Ambience, settings, setSetting, unlock } from './audio.js';
 import { POSES } from './figure.js';
 import { Rig, drawRig, drawJoints, cloneL, handWorld } from './rig.js';
-import { THEMES, drawSky, drawGaps, drawBuilding, drawObstacle, drawLoot, drawHelicopter, drawWeather, drawForeground, drawVignette, atmosphere, timeOfDay, drawLightGrade } from './world.js';
+import { THEMES, drawSky, drawGaps, drawBuildingDepth, drawBuilding, drawObstacle, drawLoot, drawHelicopter, drawWeather, drawForeground, drawVignette, atmosphere, timeOfDay, drawLightGrade } from './world.js';
 import { retrieveChunks, sectionById } from '../shared/library.js';
 import { retrieveTips, situationsFrom } from '../shared/tips.js';
 import { repairChunk, maxGap, PHYS, OBSTACLE_TYPES } from '../shared/validate.js';
@@ -21,6 +21,9 @@ const LEVELS = [
 const COLORS = { p1: '#8be9ff', p2: '#ffa94d', hunter: '#ff3b5c', sodium: '#ffb547', cash: '#5be3a1', ink: '#130e2e' };
 const FONT = '"Barlow Semi Condensed", system-ui, sans-serif';
 const DISPLAY = '"Big Shoulders Stencil Display", "Barlow Semi Condensed", Impact, sans-serif';
+// Running speed grows as you get closer to the helicopter: +30% by the end of each level.
+const SPEED_RAMP = 0.3;
+const rampTop = (lvl) => Math.round(lvl.speed * (1 + SPEED_RAMP));
 const FLIP_T = 0.42, ROLL_T = 0.36, CLIMB_T = 0.36, TRICK_POINTS = [0, 25, 75];
 const DASH_T = 0.55, DASH_MULT = 1.6, BRAKE_MULT = 0.55, MAX_CHARGES = 3, STREAK_FOR_CHARGE = 3;
 // Not in the MVP (MVP doc section 7): kept in the code, switched off until the game is live.
@@ -109,6 +112,7 @@ function maybeZip(a, b) {
 class Course {
   constructor(speed) {
     this.speed = speed;
+    this.baseSpeed = speed; // speed at the start of the level; this.speed ramps up from here
     this.buildings = [];
     this.chunks = [];
     this.endX = 0;
@@ -219,7 +223,7 @@ function localItem(reason, stats) {
   const options = retrieveChunks({ focus, difficulty: G.levelIdx + 1, k: 2, exclude: G.usedIds.slice(-2) });
   const c = options[0] || retrieveChunks({ focus: 'mixed', difficulty: 1, k: 1 })[0];
   const tip = retrieveTips(situationsFrom(stats || { hits: s.hits, catches: s.catches, livesLeft: G.lives }, 'unknown'), 1)[0];
-  return { chunk: repairChunk(c, lvl.speed).chunk, source: 'local', reason, id: c.id, focus, tip: tip?.text || '' };
+  return { chunk: repairChunk(c, rampTop(lvl)).chunk, source: 'local', reason, id: c.id, focus, tip: tip?.text || '' };
 }
 
 // Component map steps 3-4: send this section's stats to /api/hunter while the player runs the
@@ -251,7 +255,7 @@ async function requestChunk() {
   const section = data.sectionId ? sectionById(data.sectionId) : null;
   let item;
   if (section) {
-    item = { chunk: repairChunk(section, lvl.speed).chunk, source: data.source, id: section.id, focus: data.focusSkill, tip: data.tip };
+    item = { chunk: repairChunk(section, rampTop(lvl)).chunk, source: data.source, id: section.id, focus: data.focusSkill, tip: data.tip };
   } else {
     item = localItem(data.note || `unknown section "${data.sectionId}"`, stats);
     data = { ...data, source: 'local', focusSkill: item.focus, tip: item.tip };
@@ -358,6 +362,8 @@ function startLevel(i) {
   G.stats = newStats();
   G.brain = [];
   G.levelTime = 0;
+  G.speedStep = 0;
+  Ambience.setRush(0);
   G.toast = null;
   G.levelStartScore = G.score;
   G.demo = false; G.camRX = RX; G.fx = []; G.floats = []; G.shake = 0;
@@ -509,6 +515,7 @@ function toMenu() {
   G.screen = 'menu';
   Voice.stop();
   Music.play('menu');
+  Ambience.setRush(0);
   startDemo();
   hideAll();
   $('pauseBtn').classList.add('hidden');
@@ -1100,6 +1107,23 @@ function updateBirds(r, dt) {
   }
 }
 
+// Gradual speed-up: the further you get, the faster everyone runs (Hunter included),
+// the music speeds up and the wind gets louder. Each step up is announced on screen.
+function rampSpeed(dt) {
+  const C = G.course, r = G.runners[0];
+  if (!C || !r || G.demo || G.fin) return;
+  const target = C.baseSpeed * (1 + SPEED_RAMP * progressOf(r));
+  C.speed += (target - C.speed) * Math.min(1, dt * 1.5); // ease toward it; a respawn eases back a little
+  const k = C.speed / C.baseSpeed;
+  Music.setSpeed(k);
+  Ambience.setRush((k - 1) / SPEED_RAMP);
+  const step = Math.floor((k - 1) / 0.1 + 0.02); // 1 = +10%, 2 = +20%, 3 = +30%
+  if (step > (G.speedStep || 0)) {
+    G.speedStep = step;
+    if (G.screen === 'play') { floatText(r.x + 40, r.y - 95, `Faster! x${k.toFixed(1)}`, COLORS.sodium, true); play('speedUp'); }
+  }
+}
+
 function update(dt) {
   G.levelTime += dt;
   const Cb = G.combo;
@@ -1108,6 +1132,7 @@ function update(dt) {
   if (G.runners[0]) updateBirds(G.runners[0], dt);
   for (const r of G.runners) { for (const t of r.trail) t.life -= dt; r.trail = r.trail.filter((t) => t.life > 0); }
   ensureCourse();
+  rampSpeed(dt);
   for (const r of G.runners) { updateRunner(r, dt); animate(r, dt); }
   if (G.mode === 'duo' && G.screen === 'play' && G.runners.every((r) => !r.alive)) {
     G.screen = 'ending';
@@ -1209,6 +1234,9 @@ function drawLane(r, top, height, cropTop = 0) {
   ctx.save();
   ctx.translate(0, -camY);
   drawGaps(ctx, C.buildings, camX, viewW, li);
+  // 3D depth: vanishing point in the middle of the view, just above the rooftops
+  const vp = { x: viewW * 0.5, y: camY + 120, k: 0.16 };
+  for (const b of C.buildings) drawBuildingDepth(ctx, b, camX, viewW, li, vp);
   for (const b of C.buildings) drawBuilding(ctx, b, camX, viewW, li, G.time, C.escapeX);
   const fb = C.escapeX != null && C.buildings.find((b) => b.finale);
   if (fb && C.escapeX - camX < viewW + 320) drawHelicopter(ctx, fb, camX, C.escapeX, G.time, F ? F.lift : 0);
@@ -1218,7 +1246,7 @@ function drawLane(r, top, height, cropTop = 0) {
   }
   for (const b of C.buildings) {
     if (b.x - camX > viewW || b.x + b.w - camX < 0) continue;
-    for (const o of b.obs) drawObstacle(ctx, o, camX, b, li, G.time);
+    for (const o of b.obs) drawObstacle(ctx, o, camX, b, li, G.time, vp);
     for (const it of b.items) if (!r.taken.has(it.id) && it.type === 'loot') drawLoot(ctx, it, camX, G.time);
   }
   const shadow = (x, y) => {
@@ -1566,6 +1594,11 @@ function drawHUD() {
       ctx.fillText(Cb.labelT > 0 ? Cb.label : `Combo ${Cb.n}`, cx - 50, cy - 4);
     }
     drawProgress(W / 2 - 120, 20, 240, progressOf(r), COLORS.p1);
+    // speed readout under the progress bar: grows as the level goes on
+    const k = G.course.speed / G.course.baseSpeed;
+    ctx.font = `700 12px ${FONT}`; ctx.textAlign = 'center';
+    ctx.fillStyle = k > 1.15 ? COLORS.sodium : '#c9c1f0';
+    ctx.fillText(`Speed x${k.toFixed(2)}`, W / 2, 46);
     // dash charges + streak (bottom left)
     const bx = 16, by = H - 40;
     ctx.fillStyle = '#0c0820aa'; roundRect(bx, by - 6, 196, 32, 10); ctx.fill();

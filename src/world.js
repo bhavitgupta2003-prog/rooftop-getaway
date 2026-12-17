@@ -382,6 +382,49 @@ export function drawGaps(ctx, buildings, camX, viewW, li) {
   }
 }
 
+// ---------------------------------------------------------------- 3D depth
+// The city is still played side-on, but each building is drawn as a solid block in one-point
+// perspective: the roof surface stretches back toward a vanishing point in the middle of the screen,
+// and the side wall facing that point is visible. As the camera moves, the side walls swing round,
+// which gives real depth. vp = { x, y, k }: vanishing point and how deep a block goes (0..1).
+const toBack = (vp, x, y, k = vp.k) => [x + (vp.x - x) * k, y + (vp.y - y) * k];
+function quad(ctx, a, b, c, d) { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.closePath(); ctx.fill(); }
+
+// Draw this pass for every building BEFORE the fronts, so nearer facades always cover side walls.
+export function drawBuildingDepth(ctx, b, camX, viewW, li, vp) {
+  const sx = b.x - camX;
+  if (sx > viewW + 80 || sx + b.w < -80) return;
+  const t = THEMES[li];
+  const bottom = H + 130, base = t.facade[(rnd(b.seed, 1) * t.facade.length) | 0];
+  const L = sx, R = sx + b.w;
+  // side wall facing the vanishing point
+  const side = R < vp.x ? R : L > vp.x ? L : null;
+  if (side != null) {
+    const a = [side, b.top], d = [side, bottom], ab = toBack(vp, side, b.top), db = toBack(vp, side, bottom);
+    ctx.fillStyle = base; quad(ctx, a, ab, db, d);
+    const g = ctx.createLinearGradient(side, 0, ab[0], 0);
+    g.addColorStop(0, 'rgba(2,1,8,0.62)'); g.addColorStop(1, 'rgba(2,1,8,0.35)');
+    ctx.fillStyle = g; quad(ctx, a, ab, db, d);
+    // a few lit windows on the side wall, squeezed by perspective
+    for (let row = 0, wy = b.top + 34; wy < bottom - 20; wy += 42, row++) {
+      if (rnd(b.seed, row, 77) > 0.35) continue;
+      const u0 = 0.25, u1 = 0.6, p0 = toBack(vp, side, wy, vp.k * u0), p1 = toBack(vp, side, wy, vp.k * u1);
+      const p2 = toBack(vp, side, wy + 20, vp.k * u1), p3 = toBack(vp, side, wy + 20, vp.k * u0);
+      ctx.fillStyle = t.win[row % t.win.length]; ctx.globalAlpha = 0.4; quad(ctx, p0, p1, p2, p3); ctx.globalAlpha = 1;
+    }
+  }
+  // roof surface: the flat top of the block, lit from above
+  const fl = [L - 3, b.top - 7], fr = [R + 3, b.top - 7], br = toBack(vp, R + 3, b.top - 7), bl = toBack(vp, L - 3, b.top - 7);
+  const rg = ctx.createLinearGradient(0, bl[1], 0, fl[1]);
+  rg.addColorStop(0, mixHex(base, t.rim, 0.12)); rg.addColorStop(1, mixHex(base, t.rim, 0.32));
+  ctx.fillStyle = rg; quad(ctx, fl, fr, br, bl);
+  // tar seams running back, and the far parapet catching the light
+  ctx.strokeStyle = 'rgba(0,0,0,0.22)'; ctx.lineWidth = 1;
+  for (let x = L + 120; x < R - 40; x += 160) { const p = toBack(vp, x, b.top - 7); ctx.beginPath(); ctx.moveTo(x, b.top - 7); ctx.lineTo(p[0], p[1]); ctx.stroke(); }
+  ctx.strokeStyle = t.rim; ctx.globalAlpha = 0.5; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(bl[0], bl[1]); ctx.lineTo(br[0], br[1]); ctx.stroke(); ctx.globalAlpha = 1;
+}
+
 export function drawBuilding(ctx, b, camX, viewW, li, time, escapeX) {
   const sx = b.x - camX;
   if (sx > viewW + 20 || sx + b.w < -20) return;
@@ -463,12 +506,18 @@ export function drawBuilding(ctx, b, camX, viewW, li, time, escapeX) {
 }
 
 // ---------------------------------------------------------------- obstacles
-export function drawObstacle(ctx, o, camX, b, li, time) {
+export function drawObstacle(ctx, o, camX, b, li, time, vp = null) {
   const t = THEMES[li];
   const x = o.x - camX, w = o.w;
   if (o.type === 'crate') {
     const y = o.y1, h = o.y2 - o.y1;
     ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(x + w / 2 + 6, o.y2, w * 0.7, 4, 0, 0, TAU); ctx.fill();
+    if (vp) { // the crate is a real box: lit lid and the side facing the vanishing point
+      const k = 0.035, side = x + w < vp.x ? x + w : x > vp.x ? x : null;
+      if (side != null) { ctx.fillStyle = '#5a3417'; quad(ctx, [side, y], toBack(vp, side, y, k), toBack(vp, side, y + h, k), [side, y + h]); }
+      ctx.fillStyle = '#e0a866'; quad(ctx, [x, y], [x + w, y], toBack(vp, x + w, y, k), toBack(vp, x, y, k));
+      ctx.strokeStyle = '#7a4a22'; ctx.lineWidth = 1; ctx.beginPath(); const m0 = toBack(vp, x + w / 2, y, k); ctx.moveTo(x + w / 2, y); ctx.lineTo(m0[0], m0[1]); ctx.stroke();
+    }
     const g = ctx.createLinearGradient(x, y, x + w, y + h);
     g.addColorStop(0, '#c4843f'); g.addColorStop(1, '#7a4a22');
     ctx.fillStyle = g; ctx.fillRect(x, y, w, h);

@@ -49,7 +49,7 @@ Follows the submitted component map:
 7    Build the prompt: stats + matches + rules
 8    Claude Haiku 5.5 returns JSON: sectionId, hunterSpeed, focusSkill, taunt, tipId, tip
 9    Validator checks JSON, section ID, speed band, text length and wording
-9a   Rule-based fallback if the reply is invalid or slower than 2 seconds
+9a   Rule-based fallback if the reply is invalid or slower than 4 seconds
 10   Human review gate: only sections and tips marked `approved: true` can ever be picked
 11   Game loads the section and sets the Hunter's speed
 12   Game shows the taunt and the tip

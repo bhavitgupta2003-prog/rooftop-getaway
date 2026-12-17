@@ -26,7 +26,7 @@ const DASH_T = 0.55, DASH_MULT = 1.6, BRAKE_MULT = 0.55, MAX_CHARGES = 3, STREAK
 // Not in the MVP (MVP doc section 7): kept in the code, switched off until the game is live.
 const FEATURES = { duo: false, smoke: false, zip: true };
 const COMBO_T = 3.2, ZIP_HANG = 78, ZIP_MULT = 1.7;
-const AI_CLIENT_TIMEOUT_MS = 3000; // server gives Claude 2 s; this adds room for the network
+const AI_CLIENT_TIMEOUT_MS = 5500; // server gives Claude 4 s; this adds room for the network
 const BASE_HUNTER_SPEED = [3, 5, 7];
 // Hunter speed 1-10 (chosen by the AI) -> how hard the Hunter presses in the simulation.
 const aggressionOf = (speed) => 0.1 + (clamp(speed, 1, 10) - 1) * 0.09;

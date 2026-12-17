@@ -5,14 +5,17 @@
 //  7. Processing: build the prompt from stats + matches + rules.
 //  8. AI:         Claude Haiku 5.5 returns JSON: section ID, Hunter speed, focus skill, taunt, tip.
 //  9. Processing: validate the reply (JSON, section ID, speed, text).
-//  9a.            rule-based fallback if the reply is invalid or slower than 2 seconds.
+//  9a.            rule-based fallback if the reply is invalid or slower than 4 seconds.
 // The game then applies the section and Hunter speed (11) and shows the taunt and tip (12).
 
+import Anthropic from '@anthropic-ai/sdk';
 import { retrieveChunks, sectionById, SKILLS } from '../shared/library.js';
 import { retrieveTips, tipById, situationsFrom } from '../shared/tips.js';
 
 const MODEL = process.env.HUNTER_MODEL || 'claude-haiku-5-5';
-const AI_TIMEOUT_MS = 2000; // component map 9a: fall back if the AI takes longer than 2 seconds
+// Component map 9a: fall back if the AI is too slow. The request is sent one section ahead
+// (about 7 s of play), so 4 s still lands before the player reaches the next section.
+const AI_TIMEOUT_MS = 4000;
 const MAX_TEXT = 90;        // character limit for taunts and tips
 // Hunter speed is 1 (slow) to 10 (relentless). Each level allows a fair band.
 const SPEED_BAND = { 1: [1, 6], 2: [3, 8], 3: [5, 10] };
@@ -125,24 +128,47 @@ Decide section ${input.sectionIndex} now.`;
 }
 
 // ---------------------------------------------------------------- 8. AI
-async function callClaude(key, system, user) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), AI_TIMEOUT_MS);
+// Structured output: the API only returns JSON that matches this shape, so the reply always parses.
+// Ranges (speed band, text length, allowed IDs) are still checked by the validator in step 9.
+const REPLY_SCHEMA = {
+  type: 'object',
+  properties: {
+    sectionId: { type: 'string' },
+    hunterSpeed: { type: 'integer' },
+    focusSkill: { type: 'string', enum: ['jump', 'slide', 'gap', 'mixed'] },
+    taunt: { type: 'string' },
+    tipId: { type: 'string' },
+    tip: { type: 'string' },
+    reasoning: { type: 'string' },
+  },
+  required: ['sectionId', 'hunterSpeed', 'focusSkill', 'taunt', 'tipId', 'tip', 'reasoning'],
+  additionalProperties: false,
+};
+
+let client = null;
+async function callClaude(system, user) {
+  // One retry-free attempt with a hard timeout: the game falls back to rules instead of waiting.
+  client ??= new Anthropic({ maxRetries: 0, timeout: AI_TIMEOUT_MS });
   try {
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: MODEL, max_tokens: 300, temperature: 0.7, system, messages: [{ role: 'user', content: user }] }),
-      signal: ctrl.signal,
+    const msg = await client.messages.create({
+      model: MODEL,
+      // Haiku 5.5 thinks by default and thinking counts toward max_tokens, so leave room for it.
+      max_tokens: 1024,
+      // Low effort keeps each decision fast and cheap. (No temperature: Haiku 5.5 rejects non-default sampling.)
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: REPLY_SCHEMA } },
+      system,
+      messages: [{ role: 'user', content: user }],
     });
-    if (!res.ok) throw new Error(`Claude API ${res.status}: ${(await res.text()).slice(0, 160)}`);
-    const data = await res.json();
-    return (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
+    if (msg.stop_reason === 'refusal') throw new Error('model declined the request');
+    if (msg.stop_reason === 'max_tokens') throw new Error('reply cut off at max_tokens');
+    // Read blocks by type: a reply can start with a thinking block before the text.
+    return msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
   } catch (err) {
-    if (err.name === 'AbortError') throw new Error(`slower than ${AI_TIMEOUT_MS / 1000}s`);
+    if (err instanceof Anthropic.APIConnectionTimeoutError) throw new Error(`slower than ${AI_TIMEOUT_MS / 1000}s`);
+    if (err instanceof Anthropic.AuthenticationError) throw new Error('API key rejected');
+    if (err instanceof Anthropic.RateLimitError) throw new Error('rate limited');
+    if (err instanceof Anthropic.APIError) throw new Error(`Claude API ${err.status ?? ''}: ${String(err.message).slice(0, 160)}`);
     throw err;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -206,7 +232,7 @@ export default async function handler(req, res) {
 
   try {
     const { system, user } = buildPrompt(input, profile, sections, tips);
-    const text = await callClaude(key, system, user);
+    const text = await callClaude(system, user);
     const out = parseJSON(text);
     const { reply, errors } = validateReply(out, input, sections, tips, rules);
     return res.status(200).json({

@@ -168,6 +168,16 @@ export const Sfx = {
   climb() { if (!ready()) return; const t = now(); osc('sine', 120, 80, t, 0.1, 0.12); osc('sine', 150, 90, t + 0.14, 0.1, 0.1); },
   slowmo() { if (!ready()) return; const t = now(); noise(t, 1.1, 0.16, { type: 'bandpass', f0: 3200, f1: 160, q: 1.4 }); osc('sine', 520, 55, t, 1.1, 0.12); },
   gunshot() { if (!ready()) return; const t = now(); noise(t, 1.2, 0.4, { type: 'lowpass', f0: 2600, f1: 120, attack: 0.002 }); osc('sine', 140, 28, t, 1.1, 0.34, sfxBus, { attack: 0.002 }); osc('square', 90, 30, t, 0.5, 0.06, sfxBus, { toEcho: 0.7, filter: { type: 'lowpass', freq: 700 } }); },
+  smash(mat = 'wood') { // one crunch, coloured by what broke
+    if (!ready()) return; const t = now();
+    osc('sine', 150, 40, t, 0.25, 0.22);
+    if (mat === 'glass') { noise(t, 0.5, 0.22, { type: 'highpass', f0: 3000, f1: 6000 }); [2637, 3136, 3951, 2349].forEach((f, i) => osc('triangle', f, f * 0.97, t + 0.03 + i * 0.05, 0.18, 0.04, sfxBus, { toEcho: 0.4 })); }
+    else if (mat === 'metal') { noise(t, 0.3, 0.18, { type: 'bandpass', f0: 1800, f1: 900, q: 3 }); osc('square', 420, 380, t, 0.35, 0.05, sfxBus, { toEcho: 0.3, filter: { type: 'lowpass', freq: 2500 } }); }
+    else if (mat === 'clay') { noise(t, 0.35, 0.22, { type: 'bandpass', f0: 1400, f1: 600, q: 1.2 }); noise(t + 0.05, 0.4, 0.1, { type: 'lowpass', f0: 900, f1: 300 }); }
+    else if (mat === 'powder') { noise(t, 0.6, 0.2, { type: 'lowpass', f0: 2400, f1: 400 }); osc('triangle', 660, 990, t + 0.05, 0.2, 0.05, sfxBus, { toEcho: 0.5 }); }
+    else { noise(t, 0.3, 0.24, { type: 'bandpass', f0: 900, f1: 300, q: 0.9 }); osc('square', 110, 60, t, 0.15, 0.08, sfxBus, { filter: { type: 'lowpass', freq: 900 } }); }
+  },
+  splash() { if (!ready()) return; const t = now(); noise(t, 0.3, 0.12, { type: 'bandpass', f0: 2600, f1: 900, q: 0.8 }); },
   impact() { if (!ready()) return; const t = now(); osc('sine', 180, 36, t, 0.5, 0.3); noise(t, 0.5, 0.2, { type: 'lowpass', f0: 1800, f1: 150 }); },
   shell() { if (!ready()) return; const t = now() + 0.35; [3300, 2900, 3150].forEach((f, i) => osc('triangle', f, f * 0.98, t + i * 0.17, 0.09, 0.03 / (i + 1))); },
   chopper(dur = 2.5) { if (!ready()) return; const t = now(); for (let i = 0; i * 0.085 < dur; i++) noise(t + i * 0.085, 0.07, 0.09 * Math.min(1, (i + 2) / 8), { type: 'lowpass', f0: 260 }); },

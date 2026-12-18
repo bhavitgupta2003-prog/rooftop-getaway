@@ -2,7 +2,7 @@
 import { Sfx, Music, Voice, Ambience, settings, setSetting, unlock } from './audio.js';
 import { POSES } from './figure.js';
 import { Rig, drawRig, drawJoints, cloneL, handWorld } from './rig.js';
-import { THEMES, drawSky, drawGaps, drawBuildingDepth, drawBuilding, drawObstacle, drawLoot, drawHelicopter, drawWeather, drawForeground, drawVignette, atmosphere, timeOfDay, drawLightGrade } from './world.js';
+import { THEMES, worldOf, obstacleActive, laserPhase, smashLook, drawSky, drawGaps, drawBuildingDepth, drawBuilding, drawObstacle, drawLoot, drawHelicopter, drawWeather, drawForeground, drawVignette, atmosphere, timeOfDay, drawLightGrade } from './world.js';
 import { retrieveChunks, sectionById } from '../shared/library.js';
 import { retrieveTips, situationsFrom } from '../shared/tips.js';
 import { repairChunk, maxGap, PHYS, OBSTACLE_TYPES } from '../shared/validate.js';
@@ -76,6 +76,7 @@ const LINES = {
   counter: ['Oof! Lucky kick.', 'Cheap shot, thief!', 'You will pay for that.'],
   hit: ['Got you stumbling.', 'Clumsy. I am right behind you.', 'That one hurt, thief.'],
   dash: ['Run all you like.', 'Fast feet. Not fast enough.'],
+  smash: ['Breaking things will not save you.', 'Throwing junk at me? Cute.', 'You owe that shop a new door.'],
   close: ['Almost had you.', 'So close. Next time.'],
   fall: ['Watch your step.', 'Gravity is on my side.'],
   streak: ['Nice rhythm, keep it going!', 'Clean run, you are flying!', 'Beautiful. Keep moving!'],
@@ -83,6 +84,7 @@ const LINES = {
   charge: ['Dash is ready!', 'You earned a dash, use it!'],
 };
 let lastLine = 0;
+const HINTS = {}; // one-time tips, once per visit
 function radioLine(kind, who) {
   if (G.demo || Voice.speaking || G.time - lastLine < 5) return;
   lastLine = G.time;
@@ -540,6 +542,28 @@ function toMenu() {
 }
 
 // ---------------------------------------------------------------- effects
+// Dash smash: the hurdle bursts into pieces that tumble away, the Hunter has to dodge the debris.
+function smash(r, o) {
+  o.broken = true; r.passed.add(o.id); r.hit.add(o.id);
+  const L = smashLook(G.levelIdx, o.type), cx = o.x + o.w / 2, cy = (o.y1 + o.y2) / 2;
+  for (let i = 0; i < 16; i++) {
+    if (G.fx.length > 300) G.fx.shift();
+    G.fx.push({ x: cx + (Math.random() - 0.5) * o.w, y: cy + (Math.random() - 0.5) * (o.y2 - o.y1), vx: 120 + Math.random() * 380, vy: -160 - Math.random() * 320,
+      life: 0.9 + Math.random() * 0.5, max: 1.4, color: L.cols[i % L.cols.length], size: L.size * (0.5 + Math.random() * 0.7), shard: true, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 18, floor: o.y2 });
+  }
+  if (L.puff) for (let i = 0; i < 18; i++) G.fx.push({ x: cx, y: cy, vx: (Math.random() - 0.2) * 260, vy: -60 - Math.random() * 160, life: 1 + Math.random() * 0.6, max: 1.6, color: L.cols[i % L.cols.length] + '99', size: 10, puff: true });
+  if (L.mat === 'clay') burst(cx, cy, '#8fd3ffcc', 14, 200, 220, 2.5); // water from the pots
+  if (L.mat === 'glass') burst(cx, cy, '#ffffffee', 20, 320, 240, 1.8);
+  shake(9); G.hitstop = 0.06; play('smash', L.mat);
+  if (G.demo) return;
+  G.stats.cleanClears++; addStyle(r, 40, 'Smash');
+  r.hunterDist = Math.min(HUNTER_MAX, r.hunterDist + 18);     // debris in his path
+  floatText(cx, o.y1 - 30, L.label, '#ffd36e', true); radioLine('smash', 'hunter');
+  if (!G.smashTold) { G.smashTold = true; showToast('Debris slows the Hunter down', 1.6); }
+  bumpStreak(r);
+  if (navigator.vibrate && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate(25);
+}
+
 function burst(x, y, color, n = 10, spread = 220, up = 160, size = 3) {
   if (G.fx.length > 260) G.fx.splice(0, n);
   for (let i = 0; i < n; i++) G.fx.push({ x, y, vx: (Math.random() - 0.5) * spread, vy: -Math.random() * up, life: 0.5 + Math.random() * 0.4, max: 0.9, color, size });
@@ -547,7 +571,12 @@ function burst(x, y, color, n = 10, spread = 220, up = 160, size = 3) {
 function floatText(x, y, text, color = '#fff', big = false) { G.floats.push({ x, y, text, color, big, life: 1.1 }); }
 function shake(a) { G.shake = Math.max(G.shake, a); }
 function updateFx(dt) {
-  for (const p of G.fx) { p.vy += 700 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }
+  for (const p of G.fx) {
+    if (p.puff) { p.vx *= 1 - 1.5 * dt; p.vy = p.vy * (1 - 1.8 * dt) - 10 * dt; p.size += 26 * dt; }
+    else p.vy += 700 * dt;
+    p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+    if (p.shard) { p.rot += p.vr * dt; if (p.floor != null && p.y > p.floor - 2 && p.vy > 0) { p.y = p.floor - 2; p.vy *= -0.35; p.vx *= 0.6; p.vr *= 0.5; } }
+  }
   G.fx = G.fx.filter((p) => p.life > 0);
   for (const f of G.floats) { f.y -= 50 * dt; f.life -= dt; }
   G.floats = G.floats.filter((f) => f.life > 0);
@@ -788,6 +817,7 @@ function act(p, action) {
 
 function caught(r, reason) {
   G.stats.catches++;
+  if (reason === 'fell' && worldOf(G.levelIdx) === 'harbour') { burst(r.x, H - 10, '#9fd3ffee', 26, 260, 420, 3); burst(r.x, H - 10, '#ffffffcc', 12, 140, 300, 2); play('splash'); }
   if (!G.tut) r.lives--;   // mistakes during the tutorial are free
   if (G.demo) { // home-screen chase: never ends, just put the runner back on a roof ahead
     r.lives = 99; r.hunterDist = 110; r.streak = 0;
@@ -930,10 +960,21 @@ function updateRunner(r, dt) {
     const impact = r.vy;
     r.y = roof.top; r.vy = 0; r.onGround = true;
     if (r.slideQueued) { r.slideT = 0.5; r.slideQueued = false; }
-    burst(r.x, r.y, '#cfc6ee88', 6, 160, 50, 2);
+    const wld = worldOf(G.levelIdx);
+    if (wld === 'harbour') { burst(r.x, r.y, '#9fd3ffcc', 10, 220, 140, 2); if (impact > 700) play('splash'); }
+    else if (wld === 'glass') burst(r.x, r.y, '#bfe6ff88', 6, 160, 50, 2);
+    else burst(r.x, r.y, '#e8c49a99', 9, 180, 60, 3);
     land(r, impact);
   }
   if (r.onGround && roof) { r.lastRoof = roof; r.lowJump = false; }
+  if (!G.demo && roof && r.onGround && G.levelTime > 2.5) {
+    const ahead = roof.obs.find((o) => !o.broken && o.x - r.x > 220 && o.x - r.x < 460);
+    const wld = worldOf(G.levelIdx);
+    if (ahead && wld === 'glass' && ahead.type === 'sign' && !HINTS.laser) { HINTS.laser = true; showToast('Laser gate: slide under, or run through when it turns green', 2.8); }
+    else if (ahead && OBSTACLE_TYPES[ahead.type].kind === 'jump' && r.charges > 0 && !HINTS.smash && G.levelTime > 6) {
+      HINTS.smash = true; showToast(G.inputMode === 'touch' ? 'Swipe right to dash and smash through it' : 'Dash (→) into it to smash it', 2.6);
+    }
+  }
   if (!G.demo && !G.zipHinted && r.lastRoof?.zip && r.lastRoof.zip.x0 - r.x < 420 && r.lastRoof.zip.x0 > r.x) {
     G.zipHinted = true; showToast('Zipline ahead: jump near the edge to grab it', 2.4);
   }
@@ -943,7 +984,13 @@ function updateRunner(r, dt) {
   if (roof) {
     for (const o of roof.obs) {
       if (r.hit.has(o.id)) continue;
-      if (r.x + 11 > o.x && r.x - 11 < o.x + o.w && r.y > o.y1 + 2 && r.y - h < o.y2 - 2) {
+      const inX = r.x + 11 > o.x && r.x - 11 < o.x + o.w, inY = r.y > o.y1 + 2 && r.y - h < o.y2 - 2;
+      const solid = obstacleActive(o, G.levelIdx, G.time);
+      // glass towers: running upright through a laser gate while it is switched off is a timing trick
+      if (inX && inY && !solid && !o.broken && o.type === 'sign') o.timedBy = r.i;
+      if (inX && inY && solid) {
+        // dashing straight into a crate or barrier smashes it instead of tripping you
+        if (r.dashT > 0 && OBSTACLE_TYPES[o.type].kind === 'jump') { smash(r, o); continue; }
         r.hit.add(o.id);
         if (r.invulnT <= 0) {
           r.stumbleT = 0.45; r.invulnT = 0.8; r.dashT = 0;
@@ -957,7 +1004,9 @@ function updateRunner(r, dt) {
       }
       // cleared cleanly: build a streak; every 3 in a row earns a dash charge
       if (!r.hit.has(o.id) && !r.passed.has(o.id) && o.x + o.w < r.x - 12) {
-        r.passed.add(o.id); G.stats.cleanClears++; addStyle(r, 5, OBSTACLE_TYPES[o.type].kind === 'slide' ? 'Slide' : r.jumpKind === 'vault' ? 'Vault' : r.jumpKind === 'kong' ? 'Dive vault' : 'Clean');
+        r.passed.add(o.id); G.stats.cleanClears++;
+        if (o.timedBy === r.i && !G.demo) { addStyle(r, 25, 'Laser timed'); floatText(o.x + o.w / 2, o.y1 - 30, 'Timed it!', '#7dff9a', true); play('perfect'); bumpStreak(r); continue; }
+        addStyle(r, 5, OBSTACLE_TYPES[o.type].kind === 'slide' ? 'Slide' : r.jumpKind === 'vault' ? 'Vault' : r.jumpKind === 'kong' ? 'Dive vault' : 'Clean');
         if (!bumpStreak(r)) { floatText(o.x + o.w / 2, o.y1 - 14, r.jumpKind === 'vault' ? 'Vault' : r.jumpKind === 'kong' && !r.onGround ? 'Dive vault' : 'Clean', '#ffffffcc'); play('clean', r.streak); }
         if (r.perfectId === o.id) { r.perfectId = null; G.stats.perfects++; addStyle(r, 30, 'Perfect'); floatText(o.x + o.w / 2, o.y1 - 40, 'Perfect!', COLORS.ice, true); play('perfect'); radioLine('perfect', 'driver'); }
         if (r.streak === 6 || r.streak === 12) radioLine('streak', 'driver');
@@ -1184,6 +1233,7 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   if (G.screen === 'finale') { if (G.fin.t > 0.6) endFinale(); return; }
   const z = zoneAction(e.clientX, e.clientY);
+  if (G.screen === 'play') { const rect = canvas.getBoundingClientRect(); G.ripples = (G.ripples || []).slice(-5); G.ripples.push({ x: (e.clientX - rect.left) / rect.width * W, y: (e.clientY - rect.top) / rect.height * H, t: 0, c: z.action === 'jump' ? '139,233,255' : z.action === 'slide' ? '255,181,71' : '255,255,255' }); }
   touches.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now(), z, done: false });
   act(z.p, z.action);
 }, { passive: false });
@@ -1314,7 +1364,12 @@ function drawLane(r, top, height, cropTop = 0) {
   if (F) drawFinaleFx(F, camX);
   if (G.counter && r.alive) drawCounterPrompt(RXs - r.hunterDist, (r.hspot || hunterSpot(r)).y - 42);
   // particles + floating text (world space)
-  for (const p of G.fx) { ctx.globalAlpha = clamp(p.life / p.max, 0, 1); ctx.fillStyle = p.color; ctx.fillRect(p.x - camX - p.size / 2, p.y - p.size / 2, p.size, p.size); }
+  for (const p of G.fx) {
+    ctx.globalAlpha = clamp(p.life / p.max, 0, 1); ctx.fillStyle = p.color;
+    if (p.shard) { ctx.save(); ctx.translate(p.x - camX, p.y); ctx.rotate(p.rot); ctx.beginPath(); ctx.moveTo(-p.size / 2, -p.size / 3); ctx.lineTo(p.size / 2, -p.size / 2); ctx.lineTo(p.size / 3, p.size / 2); ctx.closePath(); ctx.fill(); ctx.restore(); }
+    else if (p.puff) { ctx.globalAlpha *= 0.55; ctx.beginPath(); ctx.arc(p.x - camX, p.y, p.size, 0, Math.PI * 2); ctx.fill(); }
+    else ctx.fillRect(p.x - camX - p.size / 2, p.y - p.size / 2, p.size, p.size);
+  }
   ctx.globalAlpha = 1;
   ctx.textAlign = 'center';
   for (const f of G.floats) {
@@ -1593,7 +1648,18 @@ function drawHeart(x, y, full) {
 
 // Right edge for the score: keeps it clear of the HTML pause button in the top-right corner.
 const hudRight = () => Math.max(70, 72 / cssScale + 16);
+function drawRipples(dt) { // a ring where your finger touched, so every tap visibly lands
+  if (!G.ripples?.length) return;
+  for (const p of G.ripples) {
+    p.t += dt; const k = p.t / 0.45;
+    if (k >= 1) continue;
+    ctx.strokeStyle = `rgba(${p.c},${0.7 * (1 - k)})`; ctx.lineWidth = 3 * (1 - k) + 1;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 14 + 46 * k, 0, Math.PI * 2); ctx.stroke();
+  }
+  G.ripples = G.ripples.filter((p) => p.t < 0.45);
+}
 function drawHUD() {
+  drawRipples(1 / 60);
   const HUD_R = hudRight();
   const lvl = LEVELS[G.levelIdx];
   ctx.textBaseline = 'alphabetic';
@@ -1795,7 +1861,8 @@ function frame(now) {
     G.slow += (tgt - G.slow) * (1 - Math.exp(-dt * (tgt < G.slow ? 12 : 6)));
     G.cine += ((G.bullet > 0 ? 1 : 0) - G.cine) * (1 - Math.exp(-dt * 7));
   }
-  const sdt = G.screen === 'finale' || G.screen === 'play' ? dt * (G.slow ?? 1) : dt;
+  const stop = (G.hitstop || 0) > 0; if (stop) G.hitstop -= dt;   // a few frames of freeze on a smash sells the hit
+  const sdt = G.screen === 'finale' || G.screen === 'play' ? dt * (G.slow ?? 1) * (stop ? 0.08 : 1) : dt;
   G.time += sdt;
   G.flash = Math.max(0, G.flash - dt);
   G.bolt = Math.max(0, (G.bolt || 0) - dt * 2.2);

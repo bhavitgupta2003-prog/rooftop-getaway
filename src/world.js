@@ -568,9 +568,36 @@ export function drawBuilding(ctx, b, camX, viewW, li, time, escapeX) {
 }
 
 // ---------------------------------------------------------------- obstacles
+// Is this hurdle solid right now? Smashed ones are gone; glass-tower laser gates switch off on a timer.
+const LASER_CYCLE = 2.6, LASER_OFF = 0.95;
+export function laserPhase(o, time) { return (time + o.id * 0.53) % LASER_CYCLE; }
+export function obstacleActive(o, li, time) {
+  if (o.broken) return false;
+  if (o.type === 'sign' && worldOf(li) === 'glass') return laserPhase(o, time) < LASER_CYCLE - LASER_OFF;
+  return true;
+}
+// What a smashed hurdle breaks into: colours, piece size, a puff of powder, and the sound material.
+export function smashLook(li, type) {
+  const w = worldOf(li);
+  if (w === 'bazaar') return type === 'crate'
+    ? { cols: ['#ff3d7f', '#ffb020', '#3ddc84', '#7a4cff', '#ffe14d'], size: 7, puff: true, mat: 'powder', label: 'Colour bomb!' }
+    : { cols: ['#c4622d', '#9a4520', '#e08a4c', '#8fd3ff'], size: 9, puff: false, mat: 'clay', label: 'Pots smashed!' };
+  if (w === 'glass') return type === 'crate'
+    ? { cols: ['#8aa0bd', '#5c6f8a', '#5ff2ff', '#ffd36e'], size: 7, puff: false, mat: 'metal', label: 'Smash!' }
+    : { cols: ['#d8f4ff', '#9fe3ff', '#ffffff', '#6fc3ff'], size: 8, puff: false, mat: 'glass', label: 'Glass shattered!' };
+  return type === 'crate'
+    ? { cols: ['#c4843f', '#7a4a22', '#e0a866'], size: 9, puff: false, mat: 'wood', label: 'Smash!' }
+    : { cols: ['#2d6fa8', '#b33a2a', '#ffcf3a', '#20232b'], size: 9, puff: false, mat: 'metal', label: 'Drums flattened!' };
+}
+
 export function drawObstacle(ctx, o, camX, b, li, time, vp = null) {
   const t = THEMES[li];
   const x = o.x - camX, w = o.w;
+  if (o.broken) return;
+  const world = t.world;
+  if (world === 'bazaar' && drawBazaarObstacle(ctx, o, x, w, b, time)) return;
+  if (world === 'glass' && drawGlassObstacle(ctx, o, x, w, b, time)) return;
+  if (world === 'harbour' && o.type !== 'crate' && drawHarbourObstacle(ctx, o, x, w, b, time)) return;
   if (o.type === 'crate') {
     const y = o.y1, h = o.y2 - o.y1;
     ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(x + w / 2 + 6, o.y2, w * 0.7, 4, 0, 0, TAU); ctx.fill();
@@ -589,6 +616,11 @@ export function drawObstacle(ctx, o, camX, b, li, time, vp = null) {
     ctx.strokeStyle = '#5e3818'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x + 5, y + h - 5); ctx.lineTo(x + w - 5, y + 5); ctx.stroke();
     ctx.fillStyle = '#c9c3d9'; for (const [cx, cy] of [[x, y], [x + w - 5, y], [x, y + h - 5], [x + w - 5, y + h - 5]]) ctx.fillRect(cx, cy, 5, 5);
     ctx.fillStyle = '#ffe1b0'; ctx.globalAlpha = 0.8; ctx.fillRect(x, y, w, 1.5); ctx.fillRect(x, y, 1.5, h); ctx.globalAlpha = 1;
+    if (world === 'harbour') { // cargo crate: stencil and a strap
+      ctx.fillStyle = 'rgba(30,20,10,0.55)'; ctx.font = '900 9px "Big Shoulders Stencil Display", Impact, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('FRAGILE', x + w / 2, y + h / 2 + 3);
+      ctx.fillStyle = '#2f6fa8'; ctx.fillRect(x + w * 0.3, y, 4, h);
+    }
   } else if (o.type === 'barrier') {
     const y = o.y1, h = o.y2 - o.y1;
     ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(x + w / 2 + 6, o.y2, w, 4, 0, 0, TAU); ctx.fill();
@@ -1164,4 +1196,147 @@ function drawWorldProp(ctx, p, x, top, t, time) {
       break;
     }
   }
+}
+
+// ================================================================ hurdles for each world
+// Same footprint as the shared crate / barrier / sign (so AI-built sections still validate),
+// different objects in each world. Each returns true when it drew the hurdle.
+const shadowAt = (ctx, x, w, y) => { ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(x + w / 2 + 6, y, w * 0.75, 4, 0, 0, TAU); ctx.fill(); };
+
+function drawBazaarObstacle(ctx, o, x, w, b, time) {
+  const y = o.y1, h = o.y2 - o.y1;
+  if (o.type === 'crate') { // spice sacks: three jute bags, rolled tops full of coloured powder
+    shadowAt(ctx, x, w, o.y2);
+    const bags = [[x - 2, 0.72, '#ff3d7f'], [x + w - 22, 0.72, '#ffb020'], [x + 7, 1, '#3ddc84']];
+    for (const [bx, k, c] of bags) {
+      const bh = h * k, by = o.y2 - bh, bw = 26;
+      const g = ctx.createLinearGradient(bx, by, bx + bw, by);
+      g.addColorStop(0, '#d9b47c'); g.addColorStop(1, '#8a6a3c');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(bx + 3, o.y2); ctx.quadraticCurveTo(bx - 3, by + bh * 0.4, bx + 3, by + 6); ctx.lineTo(bx + bw - 3, by + 6); ctx.quadraticCurveTo(bx + bw + 3, by + bh * 0.4, bx + bw - 3, o.y2); ctx.fill();
+      ctx.fillStyle = '#6e5230'; ctx.fillRect(bx + 1, by + 5, bw - 2, 4);              // rolled rim
+      ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(bx + bw / 2, by + 5, bw / 2 - 2, 5, 0, Math.PI, 0); ctx.fill(); // heaped powder
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(bx + bw / 2 - 4, by + 1, 5, 2);
+    }
+    return true;
+  }
+  if (o.type === 'barrier') { // a tower of clay water pots on a wooden stool
+    shadowAt(ctx, x, w, o.y2);
+    ctx.fillStyle = '#5a3418'; ctx.fillRect(x - 6, o.y2 - 16, w + 12, 4); ctx.fillRect(x - 3, o.y2 - 12, 4, 12); ctx.fillRect(x + w - 1, o.y2 - 12, 4, 12);
+    const pots = [[o.y2 - 16, 19], [o.y2 - 16 - 30, 17], [o.y2 - 16 - 56, 14]];
+    pots.forEach(([py, r], i) => {
+      const cx = x + w / 2 + Math.sin(time * 2 + o.id + i) * 0.6, cy = py - r;
+      const g = ctx.createRadialGradient(cx - r * 0.4, cy - r * 0.4, 2, cx, cy, r * 1.2);
+      g.addColorStop(0, '#e89a5c'); g.addColorStop(1, '#8a3f1c');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(cx, cy, r, r * 0.95, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#7a3518'; ctx.fillRect(cx - r * 0.45, cy - r - 3, r * 0.9, 5);           // neck
+      ctx.strokeStyle = 'rgba(255,230,190,0.55)'; ctx.lineWidth = 1.5;                          // painted band
+      ctx.beginPath(); ctx.ellipse(cx, cy + 2, r * 0.92, 3, 0, 0, Math.PI); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.beginPath(); ctx.ellipse(cx - r * 0.45, cy - r * 0.3, 3, 6, -0.4, 0, TAU); ctx.fill();
+    });
+    return true;
+  }
+  if (o.type === 'sign') { // a patterned rug hung out to dry between two bamboo poles
+    const sway = Math.sin(time * 1.6 + o.id) * 3;
+    ctx.fillStyle = '#8a6a3c'; ctx.fillRect(x - 6, y - 40, 5, b.top - y + 40); ctx.fillRect(x + w + 1, y - 40, 5, b.top - y + 40);
+    ctx.strokeStyle = '#d9c9a8'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x - 4, y - 2); ctx.lineTo(x + w + 4, y - 2); ctx.stroke();
+    ctx.save(); ctx.beginPath();
+    ctx.moveTo(x, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w + sway, o.y2 - 8); ctx.lineTo(x + sway, o.y2 - 8); ctx.closePath(); ctx.clip();
+    const g = ctx.createLinearGradient(0, y, 0, o.y2);
+    g.addColorStop(0, '#a3122e'); g.addColorStop(1, '#6e0c22');
+    ctx.fillStyle = g; ctx.fillRect(x - 10, y, w + 20, o.y2 - y);
+    ctx.strokeStyle = '#ffcf6a'; ctx.lineWidth = 3; ctx.strokeRect(x + 6 + sway * 0.3, y + 6, w - 12, o.y2 - y - 22);
+    ctx.fillStyle = '#1f4f8a';                                      // medallions down the middle
+    for (let my = y + 26; my < o.y2 - 26; my += 34) { const mx = x + w / 2 + sway * ((my - y) / (o.y2 - y)); ctx.beginPath(); ctx.moveTo(mx, my - 12); ctx.lineTo(mx + 14, my); ctx.lineTo(mx, my + 12); ctx.lineTo(mx - 14, my); ctx.fill(); ctx.fillStyle = '#ffcf6a'; ctx.fillRect(mx - 2, my - 2, 4, 4); ctx.fillStyle = '#1f4f8a'; }
+    ctx.restore();
+    ctx.strokeStyle = '#ffcf6a'; ctx.lineWidth = 1.5;               // tassels
+    for (let k = x + 4; k < x + w; k += 7) { ctx.beginPath(); ctx.moveTo(k + sway, o.y2 - 8); ctx.lineTo(k + sway + Math.sin(time * 4 + k) * 1.5, o.y2); ctx.stroke(); }
+    ctx.fillStyle = 'rgba(255,207,106,0.10)'; ctx.beginPath(); ctx.ellipse(x + w / 2, b.top - 1, w * 0.7, 5, 0, 0, TAU); ctx.fill();
+    return true;
+  }
+  return false;
+}
+
+function drawGlassObstacle(ctx, o, x, w, b, time) {
+  const y = o.y1, h = o.y2 - o.y1;
+  if (o.type === 'crate') { // a steel server case with blinking status lights
+    shadowAt(ctx, x, w, o.y2);
+    const g = ctx.createLinearGradient(x, y, x + w, y + h);
+    g.addColorStop(0, '#7d8fa8'); g.addColorStop(1, '#3a4658');
+    ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = '#2a3342'; for (let k = 0; k < 4; k++) ctx.fillRect(x + 5, y + 7 + k * 8, w - 10, 4);
+    for (let k = 0; k < 4; k++) { const on = Math.sin(time * (5 + k) + o.id * 3 + k) > 0.2; ctx.fillStyle = on ? (k % 2 ? '#5ff2ff' : '#7dff9a') : '#24313f'; ctx.fillRect(x + w - 11, y + 8 + k * 8, 3, 2); }
+    ctx.fillStyle = '#c9d6e6'; ctx.fillRect(x, y, w, 2); ctx.fillStyle = '#1b2230'; for (const cx of [x, x + w - 4]) ctx.fillRect(cx, y, 4, h);
+    return true;
+  }
+  if (o.type === 'barrier') { // a frameless glass safety panel on steel feet
+    shadowAt(ctx, x, w, o.y2);
+    ctx.fillStyle = 'rgba(160,220,255,0.18)'; ctx.fillRect(x - 6, y, w + 12, h);
+    ctx.strokeStyle = 'rgba(200,240,255,0.85)'; ctx.lineWidth = 2; ctx.strokeRect(x - 6, y, w + 12, h);
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';                         // diagonal glints
+    ctx.beginPath(); ctx.moveTo(x - 2, y + 10); ctx.lineTo(x + 6, y + 4); ctx.lineTo(x + 6, y + 9); ctx.lineTo(x - 2, y + 15); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x + 8, y + h - 18); ctx.lineTo(x + w + 2, y + h - 30); ctx.lineTo(x + w + 2, y + h - 27); ctx.lineTo(x + 8, y + h - 15); ctx.fill();
+    ctx.fillStyle = '#8a9bb3'; ctx.fillRect(x - 10, o.y2 - 6, 10, 6); ctx.fillRect(x + w, o.y2 - 6, 10, 6);
+    ctx.fillStyle = '#ff4a5a'; ctx.fillRect(x + w / 2 - 6, y + h * 0.45, 12, 3);       // a red warning stripe
+    return true;
+  }
+  if (o.type === 'sign') { // security laser gate: beams switch off for a moment every few seconds
+    const ph = laserPhase(o, time), onFor = LASER_CYCLE - LASER_OFF, on = ph < onFor;
+    const warn = on && ph > onFor - 0.35, a = on ? (warn ? (Math.sin(time * 60) > 0 ? 1 : 0.25) : 1) : 0;
+    ctx.fillStyle = '#1b2638'; ctx.fillRect(x - 4, y - 40, 8, b.top - y + 40); ctx.fillRect(x + w - 4, y - 40, 8, b.top - y + 40);
+    for (let k = 0; k < 6; k++) {                                     // emitters
+      const ly = y + 8 + k * ((o.y2 - y - 16) / 5);
+      ctx.fillStyle = on ? '#ff3b4f' : '#4a1f28'; ctx.fillRect(x - 2, ly - 2, 4, 4); ctx.fillRect(x + w - 2, ly - 2, 4, 4);
+      if (a > 0) {
+        ctx.fillStyle = `rgba(255,59,79,${0.85 * a})`; ctx.fillRect(x, ly - 1, w, 2);
+        ctx.fillStyle = `rgba(255,120,140,${0.25 * a})`; ctx.fillRect(x, ly - 4, w, 8);
+      }
+    }
+    if (a > 0) glow(ctx, x + w / 2, (y + o.y2) / 2, 90, '255,59,79', 0.18 * a);
+    ctx.fillStyle = on ? 'rgba(255,59,79,0.18)' : 'rgba(125,255,154,0.25)';   // floor light: red = slide, green = run through
+    ctx.beginPath(); ctx.ellipse(x + w / 2, b.top - 1, w * 0.75, 5, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = on ? '#ff8fa0' : '#7dff9a'; ctx.font = '800 11px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(on ? (warn ? '!' : 'LASER') : 'OPEN', x + w / 2, y - 46);
+    return true;
+  }
+  return false;
+}
+
+function drawHarbourObstacle(ctx, o, x, w, b, time) {
+  const y = o.y1, h = o.y2 - o.y1;
+  if (o.type === 'barrier') { // oil drums stacked two high, chained, with hazard stripes
+    shadowAt(ctx, x, w, o.y2);
+    const cols = ['#2d6fa8', '#b33a2a', '#2f7d4a'];
+    const drum = (dx, dy, c) => {
+      const g = ctx.createLinearGradient(dx, 0, dx + 30, 0); g.addColorStop(0, mixHex(c, '#ffffff', 0.25)); g.addColorStop(1, mixHex(c, '#000000', 0.35));
+      ctx.fillStyle = g; ctx.fillRect(dx, dy, 30, 35);
+      ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(dx, dy + 10, 30, 2); ctx.fillRect(dx, dy + 23, 30, 2);
+      ctx.fillStyle = mixHex(c, '#000000', 0.5); ctx.beginPath(); ctx.ellipse(dx + 15, dy, 15, 3.5, 0, 0, TAU); ctx.fill();
+    };
+    drum(x - 1, o.y2 - 35, cols[o.id % 3]); drum(x - 1, o.y2 - 72, cols[(o.id + 1) % 3]);
+    ctx.save(); ctx.beginPath(); ctx.rect(x - 1, o.y2 - 56, 30, 8); ctx.clip();         // hazard band
+    ctx.fillStyle = '#ffcf3a'; ctx.fillRect(x - 1, o.y2 - 56, 30, 8);
+    ctx.fillStyle = '#1a1a1a'; for (let k = -10; k < 40; k += 9) { ctx.beginPath(); ctx.moveTo(x + k, o.y2 - 48); ctx.lineTo(x + k + 5, o.y2 - 48); ctx.lineTo(x + k + 13, o.y2 - 56); ctx.lineTo(x + k + 8, o.y2 - 56); ctx.fill(); }
+    ctx.restore();
+    return true;
+  }
+  if (o.type === 'sign') { // a container slung from a crane, swaying just inside its footprint
+    const sway = Math.sin(time * 1.3 + o.id) * 6, cx = x + sway;
+    ctx.strokeStyle = '#15161d'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x + w / 2, y - 420); ctx.lineTo(cx + w / 2, y - 26); ctx.moveTo(cx + w / 2, y - 26); ctx.lineTo(cx + 6, y); ctx.moveTo(cx + w / 2, y - 26); ctx.lineTo(cx + w - 6, y); ctx.stroke();
+    ctx.fillStyle = '#d9a21e'; ctx.fillRect(cx + w / 2 - 8, y - 32, 16, 8);
+    const c = ['#bd6a23', '#1f5486', '#9a3328'][o.id % 3];
+    const g = ctx.createLinearGradient(0, y, 0, o.y2); g.addColorStop(0, mixHex(c, '#ffffff', 0.15)); g.addColorStop(1, mixHex(c, '#000000', 0.35));
+    ctx.fillStyle = g; ctx.fillRect(cx + 6, y, w - 12, o.y2 - y - 4);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; for (let k = cx + 10; k < cx + w - 8; k += 6) ctx.fillRect(k, y + 4, 2, o.y2 - y - 12);
+    ctx.fillStyle = '#23252e'; ctx.fillRect(cx + 6, y, w - 12, 5); ctx.fillRect(cx + 6, o.y2 - 9, w - 12, 5);
+    ctx.save(); ctx.translate(cx + w / 2 + 5, (y + o.y2) / 2); ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = '900 16px "Big Shoulders Stencil Display", Impact, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(['RG LINES', 'OCEANIC', 'HARBOR 7'][o.id % 3], 0, 0); ctx.restore();
+    const blink = Math.sin(time * 5 + o.id) > 0;                      // warning light under the load
+    ctx.fillStyle = blink ? '#ffb020' : '#5a3a08'; ctx.fillRect(cx + w / 2 - 4, o.y2 - 4, 8, 4);
+    if (blink) glow(ctx, cx + w / 2, o.y2, 40, '255,176,32', 0.35);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(cx + w / 2, b.top - 1, w * 0.6, 5, 0, 0, TAU); ctx.fill();
+    return true;
+  }
+  return false;
 }

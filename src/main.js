@@ -8,7 +8,8 @@ import { retrieveTips, situationsFrom } from '../shared/tips.js';
 import { repairChunk, maxGap, PHYS, OBSTACLE_TYPES } from '../shared/validate.js';
 
 // ---------------------------------------------------------------- setup
-const W = 960, H = 540;   // logical resolution (landscape 16:9)
+// Logical resolution: 540 high; the width grows with wide phone screens (up to 1280) so there are no black bars.
+let W = 960; const H = 540;
 const RX = 300;           // runner's x on screen
 const ROOF_MIN = 300, ROOF_MAX = 450;
 const HUNTER_START = 200, HUNTER_MAX = 240;
@@ -23,9 +24,12 @@ const FONT = '"Barlow Semi Condensed", system-ui, sans-serif';
 const DISPLAY = '"Big Shoulders Stencil Display", "Barlow Semi Condensed", Impact, sans-serif';
 // Running speed grows as you get closer to the helicopter: +30% by the end of each level.
 const SPEED_RAMP = 0.3;
+const RAMP_SECONDS = 70; // reach top speed after this long even if you keep falling back
 const rampTop = (lvl) => Math.round(lvl.speed * (1 + SPEED_RAMP));
 const FLIP_T = 0.42, ROLL_T = 0.36, CLIMB_T = 0.36, TRICK_POINTS = [0, 25, 75];
-const DASH_T = 0.55, DASH_MULT = 1.6, BRAKE_MULT = 0.55, MAX_CHARGES = 3, STREAK_FOR_CHARGE = 3;
+// Dash: lasts a full second and refills on its own (one charge every DASH_REFILL seconds), so it never
+// stops working. A clean streak of 3 still gives a bonus charge straight away.
+const DASH_T = 1.0, DASH_MULT = 1.5, BRAKE_MULT = 0.55, MAX_CHARGES = 3, STREAK_FOR_CHARGE = 3, DASH_REFILL = 5;
 // Not in the MVP (MVP doc section 7): kept in the code, switched off until the game is live.
 const FEATURES = { duo: false, smoke: false, zip: true };
 const COMBO_T = 3.2, ZIP_HANG = 78, ZIP_MULT = 1.7;
@@ -38,8 +42,14 @@ const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 let renderScale = 1, cssScale = 1;
 
+// Phone notches: keep the canvas inside the safe area (read from CSS env() via a hidden probe).
+const safeProbe = Object.assign(document.createElement('div'), { style: 'position:fixed;visibility:hidden;pointer-events:none;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)' });
+document.body.appendChild(safeProbe);
 function resize() {
-  cssScale = Math.min(innerWidth / W, innerHeight / H);
+  const cs = getComputedStyle(safeProbe), inset = 2 * Math.max(parseFloat(cs.paddingLeft) || 0, parseFloat(cs.paddingRight) || 0);
+  const availW = Math.max(1, innerWidth - inset);
+  W = Math.round(Math.max(960, Math.min(1280, H * availW / Math.max(1, innerHeight))));
+  cssScale = Math.min(availW / W, innerHeight / H);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.style.width = `${Math.round(W * cssScale)}px`;
   canvas.style.height = `${Math.round(H * cssScale)}px`;
@@ -175,6 +185,9 @@ class Course {
 }
 
 // ---------------------------------------------------------------- game state
+// Local testing only: ?bot on localhost lets the demo autopilot play real levels.
+const TEST_BOT = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('bot');
+if (TEST_BOT) window.__rg = { get G() { return G; } };
 const G = {
   screen: 'menu', mode: 'solo', levelIdx: 0, score: 0, levelStartScore: 0, lives: 3,
   course: null, runners: [], strategy: { aggression: 0.28, focus: 'mixed', hunterSpeed: 3 },
@@ -193,7 +206,7 @@ function newRunner(i, color, lives) {
     i, color, x: 80, y: 410, vy: 0, onGround: true, coyote: 0, jumpBuf: 0, slideT: 0, slideQueued: false,
     stumbleT: 0, invulnT: 0, freezeT: 0, hunterDist: HUNTER_START, lives, alive: true, finished: false,
     hit: new Set(), taken: new Set(), passed: new Set(), loot: 0, phase: 0, wallT: 0,
-    dashT: 0, brakeT: 0, brakeHeld: false, charges: 1, streak: 0, trail: [], perfectId: null, inDanger: false,
+    dashT: 0, brakeT: 0, brakeHeld: false, charges: 2, refill: 0, streak: 0, trail: [], perfectId: null, inDanger: false,
     rig: new Rig(), hrig: new Rig(), hPrevY: null, hVy: 0, hAirT: 0, path: [], jumpKind: 'jump', airT: 0, airPhase: 0,
     flipT: -1, flips: 0, rollT: 0, landT: 0, climb: null, demoFlip: false,
     zip: null, lastRoof: null, hero: false, heroArm: false, kickT: 0, knockV: 0, hStunT: 0,
@@ -568,7 +581,7 @@ function resolveCounter(r) {
   floatText(r.x - 30, r.y - 112, 'Counter!', COLORS.sodium, true);
   burst(r.x - r.hunterDist + 10, r.y - 42, '#ffffff', 16, 300, 180, 3);
   play('impact'); shake(10); radioLine('counter', 'hunter');
-  if (navigator.vibrate) navigator.vibrate(50);
+  if (navigator.vibrate && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate(50);
 }
 
 function bumpStreak(r) {
@@ -755,7 +768,7 @@ function act(p, action) {
     r.jumpBuf = 0.14;
   }
   else if (action === 'dash') {
-    if (r.charges <= 0 || r.dashT > 0) { if (r.charges <= 0) floatText(r.x, r.y - 80, 'No dash: clear 3 obstacles', '#ffffffaa'); return; }
+    if (r.charges <= 0 || r.dashT > 0) { if (r.charges <= 0) floatText(r.x, r.y - 80, `Dash refilling: ${Math.ceil(DASH_REFILL - r.refill)}s`, '#ffffffaa'); return; }
     r.charges--; r.dashT = DASH_T; r.brakeT = 0; G.stats.dashes++;
     play('dash'); shake(3); radioLine('dash', 'hunter'); burst(r.x - 10, r.y - 28, COLORS.p1, 12, 120, 60, 2.5);
   } else if (action === 'brake') {
@@ -781,7 +794,7 @@ function caught(r, reason) {
     }
     return;
   }
-  { G.flash = 0.5; shake(14); play(reason === 'fell' ? 'fall' : 'caught'); radioLine(reason === 'fell' ? 'fall' : 'close', 'hunter'); if (navigator.vibrate) navigator.vibrate(reason === 'fell' ? [60, 40, 60] : 120); }
+  { G.flash = 0.5; shake(14); play(reason === 'fell' ? 'fall' : 'caught'); radioLine(reason === 'fell' ? 'fall' : 'close', 'hunter'); if (navigator.vibrate && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate(reason === 'fell' ? [60, 40, 60] : 120); }
   r.streak = 0; r.dashT = 0; r.brakeT = 0; r.zip = null; r.hero = false; r.heroArm = false;
   G.bullet = 0; G.counter = null; breakCombo(r);
   const who = G.mode === 'duo' ? `P${r.i + 1}: ` : '';
@@ -811,6 +824,10 @@ function updateRunner(r, dt) {
   r.slideT = Math.max(0, r.slideT - dt);
   r.wallT = Math.max(0, r.wallT - dt);
   r.dashT = Math.max(0, r.dashT - dt);
+  if (r.charges < MAX_CHARGES) { // dash refills over time
+    r.refill += dt;
+    if (r.refill >= DASH_REFILL) { r.refill = 0; r.charges++; if (!G.demo) { floatText(r.x, r.y - 90, 'Dash ready', COLORS.sodium); play('charge'); } }
+  } else r.refill = 0;
   r.brakeT = Math.max(0, r.brakeT - dt);
   r.rollT = Math.max(0, r.rollT - dt);
   r.landT = Math.max(0, r.landT - dt);
@@ -1112,15 +1129,18 @@ function updateBirds(r, dt) {
 function rampSpeed(dt) {
   const C = G.course, r = G.runners[0];
   if (!C || !r || G.demo || G.fin) return;
-  const target = C.baseSpeed * (1 + SPEED_RAMP * progressOf(r));
-  C.speed += (target - C.speed) * Math.min(1, dt * 1.5); // ease toward it; a respawn eases back a little
-  const k = C.speed / C.baseSpeed;
-  Music.setSpeed(k);
-  Ambience.setRush((k - 1) / SPEED_RAMP);
-  const step = Math.floor((k - 1) / 0.1 + 0.02); // 1 = +10%, 2 = +20%, 3 = +30%
+  // Grows with distance AND with time, so it keeps climbing even if you fall and restart a section,
+  // and never drops back within a level.
+  const k = Math.max(progressOf(r), Math.min(1, G.levelTime / RAMP_SECONDS));
+  const target = C.baseSpeed * (1 + SPEED_RAMP * k);
+  if (target > C.speed) C.speed += (target - C.speed) * Math.min(1, dt * 1.5);
+  const m = C.speed / C.baseSpeed;
+  Music.setSpeed(m);
+  Ambience.setRush((m - 1) / SPEED_RAMP);
+  const step = Math.floor((m - 1) / 0.1 + 0.02); // 1 = +10%, 2 = +20%, 3 = +30%
   if (step > (G.speedStep || 0)) {
     G.speedStep = step;
-    if (G.screen === 'play') { floatText(r.x + 40, r.y - 95, `Faster! x${k.toFixed(1)}`, COLORS.sodium, true); play('speedUp'); }
+    if (G.screen === 'play') { floatText(r.x + 40, r.y - 95, `Faster! x${m.toFixed(1)}`, COLORS.sodium, true); play('speedUp'); }
   }
 }
 
@@ -1388,7 +1408,7 @@ function fire(F) {
   F.casing = { x: F.mx + 14, y: F.my - 4, vx: 140, vy: -300, rot: 0, bounces: 0 };
   burst(F.mx, F.my, '#ffe39a', 8, 260, 120, 2.5);
   play('gunshot'); play('shell'); shake(7);
-  if (navigator.vibrate) navigator.vibrate(60);
+  if (navigator.vibrate && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate(60);
 }
 
 function updateFinale(dt) {
@@ -1568,7 +1588,10 @@ function drawHeart(x, y, full) {
   if (full) { ctx.fillStyle = COLORS.hunter; ctx.fill(); } else { ctx.strokeStyle = '#ffffff55'; ctx.lineWidth = 1.5; ctx.stroke(); }
 }
 
+// Right edge for the score: keeps it clear of the HTML pause button in the top-right corner.
+const hudRight = () => Math.max(70, 72 / cssScale + 16);
 function drawHUD() {
+  const HUD_R = hudRight();
   const lvl = LEVELS[G.levelIdx];
   ctx.textBaseline = 'alphabetic';
   if (G.mode === 'solo') {
@@ -1579,12 +1602,12 @@ function drawHUD() {
     drawHunterMeter(16, 44, r, 130);
     // score + cash (right, clear of the pause button)
     ctx.textAlign = 'right'; ctx.font = `900 34px ${DISPLAY}`; ctx.fillStyle = '#fff';
-    ctx.fillText(Math.floor(G.score).toString(), W - 70, 40);
+    ctx.fillText(Math.floor(G.score).toString(), W - HUD_R, 40);
     ctx.font = `700 14px ${FONT}`; ctx.fillStyle = COLORS.cash;
-    ctx.fillText(`${r.loot} cash bags`, W - 70, 58);
+    ctx.fillText(`${r.loot} cash bags`, W - HUD_R, 58);
     const Cb = G.combo;
     if (Cb.n > 0) {
-      const cx = W - 70, cy = 96;
+      const cx = W - HUD_R, cy = 96;
       ctx.fillStyle = '#0c0820aa'; roundRect(cx - 210, cy - 26, 222, 44, 10); ctx.fill();
       ctx.font = `900 32px ${DISPLAY}`; ctx.fillStyle = Cb.mult >= 3 ? COLORS.sodium : '#fff';
       ctx.fillText(`x${Cb.mult}`, cx, cy);
@@ -1607,6 +1630,7 @@ function drawHUD() {
     for (let i = 0; i < MAX_CHARGES; i++) {
       ctx.fillStyle = i < r.charges ? COLORS.sodium : '#ffffff22';
       roundRect(bx + 46 + i * 22, by + 3, 16, 12, 3); ctx.fill();
+      if (i === r.charges) { ctx.fillStyle = '#ffb54788'; roundRect(bx + 46 + i * 22, by + 3, Math.max(2, 16 * r.refill / DASH_REFILL), 12, 3); ctx.fill(); }
     }
     ctx.fillStyle = '#e9e3ff'; ctx.font = `600 13px ${FONT}`;
     ctx.fillText(`Streak ${r.streak}`, bx + 122, by + 15);
@@ -1785,6 +1809,7 @@ function frame(now) {
     }
   }
   else if (G.screen === 'menu' && G.demo && G.course) { autopilot(G.runners[0]); update(dt / 2); update(dt / 2); }
+  if (TEST_BOT && G.screen === 'play' && !G.tut?.active && G.runners[0]) autopilot(G.runners[0]);
   else if (G.screen === 'countdown') {
     for (const r of G.runners) animate(r, dt);   // stand ready (the rig needs a pose before the first frame of play)
     const before = Math.ceil(G.countT);

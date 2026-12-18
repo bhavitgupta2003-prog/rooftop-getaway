@@ -27,14 +27,15 @@ Import the folder as a project (Framework preset: **Other**), add `ANTHROPIC_API
 | Win / lose | Reach the helicopter / lose all lives |
 | Replay | Retry a level, replay any unlocked level, best score saved |
 | Mobile | Landscape; tap right = jump, tap left = slide, swipe right = dash, swipe left = brake (keyboard: ↑ ↓ → ←) |
-| Streaks | 3 clean obstacle clears in a row earn a dash charge (max 3) |
+| Dash | Lasts 1 s at 1.5x speed. Charges (max 3) refill every 5 s; 3 clean clears in a row give one at once |
+| Speed | Run speed rises through each level, up to +30% (by distance or after 70 s, whichever is first), and never drops back |
 | Parkour | Automatic vaults, dive vaults, ledge climbs and landing rolls; tap jump in mid-air to flip (+25) or double flip (+75); an unfinished flip means a sloppy landing |
 | Combo | Clean clears (+5), perfects (+30), flips, rolls, close calls (+50), ziplines (+40), hero leaps (+40) and counters (+100) build a combo; points multiply up to x5; a hit, fall or sloppy landing breaks it. Shown separately as "Style" in the result tally |
 | Set-pieces | Hero leaps: slow motion over big gaps (flips x2). Ziplines on some downward gaps. Counter-kick: when the Hunter is about to grab you, time slows and one tap kicks him back (12 s cooldown). Pigeons scatter as you pass |
 | Finale | Reach the helicopter: a slow-motion shootout (letterbox, bullet time), then you climb the ladder and fly off. Tap to skip |
 | Look | Hand-drawn city in code: 3 parallax skyline layers, rooftop props, string lights, power lines, searchlights; dust, fog or rain with lightning per level |
 | Feedback | Perfect timings, close calls, rising streak tones, particles, screen shake |
-| Audio | Synthesized effects and music (src/audio.js); Hunter taunts and driver tips read aloud with the browser's speech voices. Music, Effects and Voice can each be switched off |
+| Audio | Synthesized effects and music (src/audio.js); Hunter taunts and driver tips can be read aloud with the browser's speech voices (Voice is off by default; turn it on from the home screen). Music, Effects and Voice can each be switched on or off |
 | Timer | Speed bonus shrinks every second |
 
 ## How the AI works

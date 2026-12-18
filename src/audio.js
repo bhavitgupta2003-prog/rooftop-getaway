@@ -7,10 +7,12 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 
-export const settings = { music: true, sfx: true, voice: true, ...store.get('rg_audio', {}) };
+// Spoken radio is off by default: players found the robot voice distracting. It can still be
+// switched on with the Voice button. rg_audio2 resets anyone who had it on from an older build.
+export const settings = { music: true, sfx: true, voice: false, ...store.get('rg_audio2', {}) };
 export function setSetting(key, on) {
   settings[key] = on;
-  store.set('rg_audio', settings);
+  store.set('rg_audio2', settings);
   if (key === 'music') Music.apply();
   if (key === 'sfx' && ambBus) ambBus.gain.setTargetAtTime(on ? 1 : 0, ac.currentTime, 0.2);
   if (key === 'voice' && !on) Voice.stop();

@@ -260,3 +260,14 @@ h3 { margin: 16px 0 8px; font-size: 15px; font-weight: 700; color: var(--muted);
   .result .tally { grid-template-columns: 1fr auto 1fr auto; gap: 2px 14px; }
   .result #resultButtons { bottom: -12px; }
 }
+
+/* ---------- each world has its own accent on the briefing card */
+.world-tag { margin: -4px 0 12px; color: var(--accent, var(--sodium)); font-size: 15px; font-weight: 600; letter-spacing: .02em; }
+body[data-world="bazaar"] { --accent: #ffb070; }
+body[data-world="glass"] { --accent: #7fd8ff; }
+body[data-world="harbour"] { --accent: #ffcf6a; }
+#intro .card.brief { border-top: 3px solid var(--accent, var(--sodium)); }
+#intro .level-name { color: var(--accent, var(--text)); text-shadow: 0 0 22px color-mix(in srgb, var(--accent, #fff) 35%, transparent); }
+.lvl:not(:disabled):hover, .lvl:focus-visible { border-color: rgba(255,181,71,.6); transform: translateY(-1px); }
+.lvl { transition: transform .15s ease, border-color .15s ease; }
+@media (max-height: 430px) { .world-tag { font-size: 13px; margin-bottom: 8px; } }

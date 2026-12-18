@@ -21,7 +21,7 @@ Import the folder as a project (Framework preset: **Other**), add `ANTHROPIC_API
 | Concept | Heist getaway across rooftops |
 | Objective | Reach the escape helicopter |
 | Player mode | Human vs AI: you are the thief, the AI controls the Hunter |
-| Levels | Market Rooftops → Business Bay → Skyline Heights (faster, more sections, faster Hunter) |
+| Levels | Three different worlds: Old City Bazaar (sunset, domes, laundry, kites) → Glass Tower District (night, glass skyscrapers, helipads, traffic below) → Storm Harbour (rain, stacked shipping containers over the sea, cranes, lighthouse). Each is faster with more sections and a faster Hunter |
 | Lives | 3; falling or getting grabbed costs one, you restart from the last checkpoint |
 | Scoring | 1 per metre + 50 per cash bag + 500 for escaping + 100 per life left + time bonus |
 | Win / lose | Reach the helicopter / lose all lives |

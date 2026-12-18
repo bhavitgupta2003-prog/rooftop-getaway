@@ -15,9 +15,9 @@ const ROOF_MIN = 300, ROOF_MAX = 450;
 const HUNTER_START = 200, HUNTER_MAX = 240;
 
 const LEVELS = [
-  { name: 'Market Rooftops', speed: 340, chunks: 4, sky: ['#120c2e', '#3b2466'], far: '#231a4a', near: '#1a1338', win: '#ffd36e' },
-  { name: 'Business Bay', speed: 390, chunks: 5, sky: ['#071226', '#1f3d6b'], far: '#142846', near: '#0f1d36', win: '#9fe8ff' },
-  { name: 'Skyline Heights', speed: 440, chunks: 6, sky: ['#14081c', '#6a2147'], far: '#2b1030', near: '#1d0b22', win: '#ff9fc4' },
+  { name: 'Old City Bazaar', tag: 'Sunset over domes, washing lines and kites', speed: 340, chunks: 4, sky: ['#120c2e', '#3b2466'], far: '#231a4a', near: '#1a1338', win: '#ffd36e' },
+  { name: 'Glass Tower District', tag: 'Night among glass skyscrapers and helipads', speed: 390, chunks: 5, sky: ['#071226', '#1f3d6b'], far: '#142846', near: '#0f1d36', win: '#9fe8ff' },
+  { name: 'Storm Harbour', tag: 'Rain on stacked containers above the sea', speed: 440, chunks: 6, sky: ['#14081c', '#6a2147'], far: '#2b1030', near: '#1d0b22', win: '#ff9fc4' },
 ];
 const COLORS = { p1: '#8be9ff', p2: '#ffa94d', hunter: '#ff3b5c', sodium: '#ffb547', cash: '#5be3a1', ink: '#130e2e' };
 const FONT = '"Barlow Semi Condensed", system-ui, sans-serif';
@@ -298,8 +298,9 @@ async function requestChunk() {
 }
 
 // Home-screen attract mode: an endless chase played by an autopilot. No AI calls, no scoring.
+let chosenLevel = 0; // the level picked on the home screen; the menu backdrop shows its world
 function startDemo() {
-  G.demo = true; G.mode = 'solo'; G.levelIdx = 0; G.token++;
+  G.demo = true; G.mode = 'solo'; G.levelIdx = chosenLevel; G.token++;
   G.stats = newStats(); G.queue = []; G.usedIds = []; G.chunksAdded = 0; G.fx = []; G.floats = [];
   G.strategy = { hunterSpeed: 4, aggression: aggressionOf(4), focus: 'mixed' };
   G.course = new Course(LEVELS[0].speed);
@@ -396,6 +397,8 @@ function startLevel(i) {
   hideAll();
   $('introKicker').textContent = G.mode === 'duo' ? `2-player race, level ${i + 1}` : `Level ${i + 1} of 3`;
   $('introTitle').textContent = lvl.name;
+  $('introWorld').textContent = lvl.tag;
+  document.body.dataset.world = ['bazaar', 'glass', 'harbour'][i] || 'bazaar';
   $('introTaunt').textContent = 'The Hunter is studying how you run…';
   $('introMemory').textContent = '';
   $('introTip').textContent = '';
@@ -1324,7 +1327,7 @@ function drawLane(r, top, height, cropTop = 0) {
   ctx.restore();
 
   drawWeather(ctx, camX, viewW, li, G.time, atm);
-  drawForeground(ctx, camX, viewW, G.time);
+  drawForeground(ctx, camX, viewW, G.time, li);
   ctx.restore();
 }
 
@@ -1840,8 +1843,7 @@ function setButtons(list) {
   }
 }
 
-let chosenLevel = 0;
-const LEVEL_BLURB = ['Slow, short gaps', 'Faster, wider gaps', 'Fastest Hunter'];
+const LEVEL_BLURB = ['Sunset, domes and kites', 'Night, glass skyscrapers', 'Rain, containers, the sea'];
 function refreshMenu() {
   $('bestScore').textContent = store.get('rg_best', 0);
   const unlocked = store.get('rg_unlocked', 0);
@@ -1851,7 +1853,7 @@ function refreshMenu() {
     const i = Number(c.dataset.level);
     c.disabled = i > unlocked;
     c.setAttribute('aria-checked', String(i === chosenLevel));
-    c.querySelector('small').textContent = i > unlocked ? `Clear level ${i} to unlock` : bests[i] ? `Best ${bests[i]}` : LEVEL_BLURB[i];
+    c.querySelector('small').textContent = i > unlocked ? `🔒 Clear level ${i} to unlock` : bests[i] ? `${LEVEL_BLURB[i]} · Best ${bests[i]}` : LEVEL_BLURB[i];
   });
   syncAudioButtons();
 }
@@ -1892,7 +1894,7 @@ document.addEventListener('click', (e) => {
   unlock();
   if (G.screen === 'menu' && Music.mode === 'off') Music.play('menu');
   if (t.dataset.toggle) { toggleSetting(t.dataset.toggle); return; }
-  if (t.dataset.level != null) { chosenLevel = Number(t.dataset.level); Sfx.select(); refreshMenu(); return; }
+  if (t.dataset.level != null) { chosenLevel = Number(t.dataset.level); Sfx.select(); refreshMenu(); if (G.demo) G.levelIdx = chosenLevel; return; }
   const a = t.dataset.action;
   Sfx.ui();
   if (a === 'howto') { show('howtoSheet'); return; }
@@ -1910,20 +1912,35 @@ $('rotateOk').addEventListener('click', () => document.body.classList.add('rotat
 
 try { localStorage.removeItem('rg_history'); } catch { /* old builds saved run history; the MVP does not */ }
 
-// Level board: a tiny skyline preview for each level, in that level's colours.
+// Level board: a tiny scene of each world.
+const WORLD_ART = [
+  // Old City Bazaar: sunset, domes, a minaret, a kite
+  `<defs><linearGradient id="sk0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a1f5a"/><stop offset=".6" stop-color="#c4567a"/><stop offset="1" stop-color="#ffb070"/></linearGradient></defs>
+   <rect width="120" height="64" fill="url(#sk0)"/><circle cx="34" cy="40" r="9" fill="#ffd08a"/>
+   <path d="M88 10l5 6-5 6-5-6z" fill="#ffc23a"/><path d="M88 22q-4 10-12 20" stroke="#fff" stroke-width=".5" fill="none" opacity=".6"/>
+   <g fill="#3a1d3c"><rect x="0" y="44" width="26" height="20"/><path d="M6 44q7-16 14 0z"/><rect x="12" y="30" width="2" height="6"/>
+   <rect x="28" y="48" width="22" height="16"/><rect x="52" y="22" width="5" height="42"/><circle cx="54.5" cy="22" r="3.5"/>
+   <rect x="60" y="42" width="30" height="22"/><path d="M64 42q11-20 22 0z"/><rect x="92" y="46" width="28" height="18"/></g>
+   <g fill="#ffd27a" opacity=".8"><rect x="4" y="52" width="3" height="4" rx="1.5"/><rect x="66" y="50" width="3" height="4" rx="1.5"/><rect x="98" y="52" width="3" height="4" rx="1.5"/><rect x="34" y="54" width="3" height="4" rx="1.5"/></g>`,
+  // Glass Tower District: tall glass towers at night, lit floors, LED strip
+  `<defs><linearGradient id="sk1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#050c22"/><stop offset="1" stop-color="#1f4a80"/></linearGradient>
+   <linearGradient id="gl1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2f6aa0"/><stop offset="1" stop-color="#0f2b47"/></linearGradient></defs>
+   <rect width="120" height="64" fill="url(#sk1)"/><circle cx="98" cy="12" r="5" fill="#e6f4ff" opacity=".9"/>
+   <g fill="url(#gl1)"><rect x="6" y="14" width="18" height="50"/><rect x="28" y="4" width="16" height="60"/><rect x="48" y="20" width="22" height="44"/><rect x="74" y="10" width="16" height="54"/><rect x="94" y="26" width="22" height="38"/></g>
+   <rect x="35.5" y="0" width="1" height="5" fill="#9fd8ff"/><circle cx="36" cy="0.8" r="1.2" fill="#ff4a5a"/>
+   <g fill="#c4f4ff" opacity=".55"><rect x="7" y="22" width="16" height="1.5"/><rect x="7" y="34" width="16" height="1.5"/><rect x="29" y="16" width="14" height="1.5"/><rect x="29" y="40" width="14" height="1.5"/><rect x="49" y="30" width="20" height="1.5"/><rect x="75" y="24" width="14" height="1.5"/><rect x="95" y="36" width="20" height="1.5"/></g>
+   <rect x="88" y="10" width="1.5" height="54" fill="#ff6ad5" opacity=".8"/>`,
+  // Storm Harbour: storm sky, sea, a crane, stacked containers, lighthouse beam
+  `<defs><linearGradient id="sk2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#140818"/><stop offset="1" stop-color="#5a2a4a"/></linearGradient></defs>
+   <rect width="120" height="64" fill="url(#sk2)"/><path d="M18 32L90 22 90 34z" fill="#ffe6a8" opacity=".25"/>
+   <rect x="0" y="40" width="120" height="24" fill="#16304a"/><rect x="14" y="26" width="3" height="14" fill="#1e1c2b"/><rect x="13" y="24" width="5" height="3" fill="#ffe6a8"/>
+   <g stroke="#1a1a26" stroke-width="2" fill="none"><path d="M64 64L68 18M84 64L80 18M66 18h40M74 18V10"/></g><rect x="40" y="16" width="70" height="3" fill="#1a1a26"/>
+   <g><rect x="2" y="52" width="26" height="12" fill="#9a3328"/><rect x="30" y="52" width="26" height="12" fill="#1f5486"/><rect x="10" y="40" width="26" height="12" fill="#bd6a23"/><rect x="58" y="52" width="26" height="12" fill="#2f7044"/><rect x="86" y="46" width="34" height="18" fill="#b8982a"/></g>
+   <g stroke="#cfd6ff" stroke-width=".6" opacity=".5"><path d="M20 2l-3 7M50 4l-3 7M80 2l-3 7M108 6l-3 7M35 12l-3 7M95 16l-3 7"/></g>`,
+];
 document.querySelectorAll('[data-sky]').forEach((el) => {
-  const i = Number(el.dataset.sky), lvl = LEVELS[i], rnd = mulberry32(40 + i * 7);
-  let far = '', near = '', win = '';
-  for (let x = 0; x < 120; x += 6 + rnd() * 10) { const h = 18 + rnd() * 30; far += `<rect x="${x.toFixed(1)}" y="${(64 - h).toFixed(1)}" width="12" height="${h.toFixed(1)}"/>`; }
-  for (let x = -4; x < 120; x += 14 + rnd() * 14) {
-    const w = 12 + rnd() * 14, h = 10 + rnd() * 22 + i * 4;
-    near += `<rect x="${x.toFixed(1)}" y="${(64 - h).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}"/>`;
-    for (let wy = 64 - h + 4; wy < 60; wy += 6) for (let wx = x + 3; wx < x + w - 3; wx += 5) if (rnd() < 0.3) win += `<rect x="${wx.toFixed(1)}" y="${wy.toFixed(1)}" width="2" height="3"/>`;
-  }
-  el.innerHTML = `<svg viewBox="0 0 120 64" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-    <defs><linearGradient id="sk${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${lvl.sky[0]}"/><stop offset="1" stop-color="${lvl.sky[1]}"/></linearGradient></defs>
-    <rect width="120" height="64" fill="url(#sk${i})"/><circle cx="96" cy="14" r="6" fill="#fff6d8" opacity=".85"/>
-    <g fill="${lvl.far}">${far}</g><g fill="${lvl.near}">${near}</g><g fill="${lvl.win}" opacity=".8">${win}</g></svg>`;
+  const i = Number(el.dataset.sky);
+  el.innerHTML = `<svg viewBox="0 0 120 64" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${WORLD_ART[i] || WORLD_ART[0]}</svg>`;
 });
 
 // Hunter radio ticker on the home screen: types out one line at a time.

@@ -269,9 +269,9 @@ const PROP_KINDS = ['tank', 'hut', 'dish', 'mast', 'clothes', 'ac', 'lights', 'b
 const WORLD_PROPS = {
   bazaar: ['tank', 'tank', 'hut', 'dish', 'clothes', 'clothes', 'lights', 'lights', 'billboard', 'plants', 'plants'],
   glass: ['hvac', 'hvac', 'antenna', 'helipad', 'led', 'cooling', 'railing'],
-  harbour: ['bollard', 'drums', 'drums', 'hook', 'beacon', 'buoy', 'rope'],
+  harbour: ['twistlock', 'twistlock', 'lashing', 'lashing', 'hook', 'beacon', 'vent'],
 };
-const PROP_SPAN = { clothes: 150, lights: 260, billboard: 170, hut: 80, plants: 70, hvac: 70, helipad: 150, led: 170, cooling: 90, railing: 160, drums: 60, hook: 40, rope: 40, buoy: 30, beacon: 20, bollard: 26, antenna: 30 };
+const PROP_SPAN = { clothes: 150, lights: 260, billboard: 170, hut: 80, plants: 70, hvac: 70, helipad: 150, led: 170, cooling: 90, railing: 160, drums: 60, hook: 40, rope: 40, buoy: 30, beacon: 20, bollard: 26, antenna: 30, twistlock: 30, lashing: 50, vent: 30 };
 function propsFor(b, escapeX) {
   if (b.props) return b.props;
   const out = [];
@@ -568,26 +568,27 @@ export function drawBuilding(ctx, b, camX, viewW, li, time, escapeX) {
 }
 
 // ---------------------------------------------------------------- obstacles
-// Is this hurdle solid right now? Smashed ones are gone; glass-tower laser gates switch off on a timer.
-const LASER_CYCLE = 2.6, LASER_OFF = 0.95;
-export function laserPhase(o, time) { return (time + o.id * 0.53) % LASER_CYCLE; }
+// Is this hurdle solid right now? Smashed boxes are gone. In the glass towers the hanging hurdle is a
+// window-cleaning cradle that winches up out of the way for a moment every few seconds.
+const CRADLE_CYCLE = 3.0, CRADLE_UP = 1.1, CRADLE_MOVE = 0.3;
+export function cradleLift(o, time) { // 0 = lowered across your path, 1 = winched up clear
+  const ph = (time + o.id * 0.53) % CRADLE_CYCLE, down = CRADLE_CYCLE - CRADLE_UP - 2 * CRADLE_MOVE;
+  if (ph < down) return 0;
+  if (ph < down + CRADLE_MOVE) return (ph - down) / CRADLE_MOVE;
+  if (ph < down + CRADLE_MOVE + CRADLE_UP) return 1;
+  return 1 - (ph - down - CRADLE_MOVE - CRADLE_UP) / CRADLE_MOVE;
+}
 export function obstacleActive(o, li, time) {
   if (o.broken) return false;
-  if (o.type === 'sign' && worldOf(li) === 'glass') return laserPhase(o, time) < LASER_CYCLE - LASER_OFF;
+  if (o.type === 'sign' && worldOf(li) === 'glass') return cradleLift(o, time) < 0.7;
   return true;
 }
 // What a smashed hurdle breaks into: colours, piece size, a puff of powder, and the sound material.
-export function smashLook(li, type) {
+export function smashLook(li) {
   const w = worldOf(li);
-  if (w === 'bazaar') return type === 'crate'
-    ? { cols: ['#ff3d7f', '#ffb020', '#3ddc84', '#7a4cff', '#ffe14d'], size: 7, puff: true, mat: 'powder', label: 'Colour bomb!' }
-    : { cols: ['#c4622d', '#9a4520', '#e08a4c', '#8fd3ff'], size: 9, puff: false, mat: 'clay', label: 'Pots smashed!' };
-  if (w === 'glass') return type === 'crate'
-    ? { cols: ['#8aa0bd', '#5c6f8a', '#5ff2ff', '#ffd36e'], size: 7, puff: false, mat: 'metal', label: 'Smash!' }
-    : { cols: ['#d8f4ff', '#9fe3ff', '#ffffff', '#6fc3ff'], size: 8, puff: false, mat: 'glass', label: 'Glass shattered!' };
-  return type === 'crate'
-    ? { cols: ['#c4843f', '#7a4a22', '#e0a866'], size: 9, puff: false, mat: 'wood', label: 'Smash!' }
-    : { cols: ['#2d6fa8', '#b33a2a', '#ffcf3a', '#20232b'], size: 9, puff: false, mat: 'metal', label: 'Drums flattened!' };
+  if (w === 'bazaar') return { cols: ['#b8875a', '#9a6e45', '#d9b48a', '#f2ede4'], size: 9, mat: 'card', label: 'Boxes busted!' };
+  if (w === 'glass') return { cols: ['#c49a6c', '#a77d52', '#e8e4dc', '#d9eef7'], size: 9, mat: 'card', label: 'Smash!' };
+  return { cols: ['#c4843f', '#7a4a22', '#e0a866'], size: 10, mat: 'wood', label: 'Crate smashed!' };
 }
 
 export function drawObstacle(ctx, o, camX, b, li, time, vp = null) {
@@ -1154,7 +1155,21 @@ function drawWorldProp(ctx, p, x, top, t, time) {
       ctx.fillStyle = 'rgba(190,230,255,0.25)'; for (let k = 0; k <= 160; k += 40) ctx.fillRect(x + k, top - 31, 2, 31);
       break;
     }
-    // --- harbour
+    // --- harbour: what is really on top of a container stack
+    case 'twistlock': { // the cone-shaped locks left on container corners
+      ctx.fillStyle = '#7d8590'; for (const k of [0, 18]) { ctx.beginPath(); ctx.moveTo(x + k, top); ctx.lineTo(x + k + 3, top - 9); ctx.lineTo(x + k + 9, top - 9); ctx.lineTo(x + k + 12, top); ctx.fill(); ctx.fillStyle = '#5a616b'; ctx.fillRect(x + k + 4, top - 12, 4, 3); ctx.fillStyle = '#7d8590'; }
+      break;
+    }
+    case 'lashing': { // lashing bars lying on the roof, one leaning on a turnbuckle
+      ctx.strokeStyle = '#4a4f58'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(x, top - 2); ctx.lineTo(x + 46, top - 2); ctx.moveTo(x + 2, top - 6); ctx.lineTo(x + 44, top - 5); ctx.stroke();
+      ctx.fillStyle = '#c99a1e'; ctx.fillRect(x + 30, top - 14, 6, 12);
+      break;
+    }
+    case 'vent': { // small vent on a refrigerated container
+      ctx.fillStyle = '#c9ced6'; ctx.fillRect(x, top - 10, 24, 10); ctx.fillStyle = '#7d8590'; for (let k = 0; k < 4; k++) ctx.fillRect(x + 3 + k * 5, top - 8, 2, 6);
+      break;
+    }
     case 'bollard': {
       ctx.fillStyle = '#20232b'; ctx.fillRect(x + 4, top - 18, 16, 18); ctx.beginPath(); ctx.ellipse(x + 12, top - 18, 11, 4, 0, 0, TAU); ctx.fill();
       ctx.fillStyle = '#e0b020'; ctx.fillRect(x + 4, top - 11, 16, 3);
@@ -1203,54 +1218,54 @@ function drawWorldProp(ctx, p, x, top, t, time) {
 // different objects in each world. Each returns true when it drew the hurdle.
 const shadowAt = (ctx, x, w, y) => { ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(x + w / 2 + 6, y, w * 0.75, 4, 0, 0, TAU); ctx.fill(); };
 
+function cartons(ctx, x, w, y2, h, tape, label) { // a stack of taped cardboard boxes
+  const rows = [[x - 4, y2 - h * 0.55, w * 0.62, h * 0.55], [x + w * 0.5, y2 - h * 0.48, w * 0.6, h * 0.48], [x + 2, y2 - h, w * 0.78, h * 0.45]];
+  for (const [bx, by, bw, bh] of rows) {
+    const g = ctx.createLinearGradient(bx, by, bx + bw, by + bh); g.addColorStop(0, '#c99c6a'); g.addColorStop(1, '#8e6640');
+    ctx.fillStyle = g; ctx.fillRect(bx, by, bw, bh);
+    ctx.fillStyle = 'rgba(60,35,15,0.35)'; ctx.fillRect(bx, by, bw, 2); ctx.fillRect(bx + bw / 2 - 0.5, by, 1, bh * 0.35);
+    ctx.fillStyle = tape; ctx.fillRect(bx + bw / 2 - 3, by, 6, bh * 0.4);
+  }
+  ctx.fillStyle = 'rgba(40,25,10,0.55)'; ctx.font = '800 7px system-ui, sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText(label, rows[0][0] + rows[0][2] / 2, rows[0][1] + rows[0][3] * 0.8);
+}
+
 function drawBazaarObstacle(ctx, o, x, w, b, time) {
   const y = o.y1, h = o.y2 - o.y1;
-  if (o.type === 'crate') { // spice sacks: three jute bags, rolled tops full of coloured powder
-    shadowAt(ctx, x, w, o.y2);
-    const bags = [[x - 2, 0.72, '#ff3d7f'], [x + w - 22, 0.72, '#ffb020'], [x + 7, 1, '#3ddc84']];
-    for (const [bx, k, c] of bags) {
-      const bh = h * k, by = o.y2 - bh, bw = 26;
-      const g = ctx.createLinearGradient(bx, by, bx + bw, by);
-      g.addColorStop(0, '#d9b47c'); g.addColorStop(1, '#8a6a3c');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(bx + 3, o.y2); ctx.quadraticCurveTo(bx - 3, by + bh * 0.4, bx + 3, by + 6); ctx.lineTo(bx + bw - 3, by + 6); ctx.quadraticCurveTo(bx + bw + 3, by + bh * 0.4, bx + bw - 3, o.y2); ctx.fill();
-      ctx.fillStyle = '#6e5230'; ctx.fillRect(bx + 1, by + 5, bw - 2, 4);              // rolled rim
-      ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(bx + bw / 2, by + 5, bw / 2 - 2, 5, 0, Math.PI, 0); ctx.fill(); // heaped powder
-      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(bx + bw / 2 - 4, by + 1, 5, 2);
-    }
+  if (o.type === 'crate') { // shop stock kept on the roof: taped cardboard cartons
+    shadowAt(ctx, x, w, o.y2); cartons(ctx, x, w, o.y2, h, '#c9b48a', ['FRAGILE', 'SOAP', 'BISCUIT'][o.id % 3]);
     return true;
   }
-  if (o.type === 'barrier') { // a tower of clay water pots on a wooden stool
+  if (o.type === 'barrier') { // the black plastic water tank every terrace has, on a brick base
     shadowAt(ctx, x, w, o.y2);
-    ctx.fillStyle = '#5a3418'; ctx.fillRect(x - 6, o.y2 - 16, w + 12, 4); ctx.fillRect(x - 3, o.y2 - 12, 4, 12); ctx.fillRect(x + w - 1, o.y2 - 12, 4, 12);
-    const pots = [[o.y2 - 16, 19], [o.y2 - 16 - 30, 17], [o.y2 - 16 - 56, 14]];
-    pots.forEach(([py, r], i) => {
-      const cx = x + w / 2 + Math.sin(time * 2 + o.id + i) * 0.6, cy = py - r;
-      const g = ctx.createRadialGradient(cx - r * 0.4, cy - r * 0.4, 2, cx, cy, r * 1.2);
-      g.addColorStop(0, '#e89a5c'); g.addColorStop(1, '#8a3f1c');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(cx, cy, r, r * 0.95, 0, 0, TAU); ctx.fill();
-      ctx.fillStyle = '#7a3518'; ctx.fillRect(cx - r * 0.45, cy - r - 3, r * 0.9, 5);           // neck
-      ctx.strokeStyle = 'rgba(255,230,190,0.55)'; ctx.lineWidth = 1.5;                          // painted band
-      ctx.beginPath(); ctx.ellipse(cx, cy + 2, r * 0.92, 3, 0, 0, Math.PI); ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.beginPath(); ctx.ellipse(cx - r * 0.45, cy - r * 0.3, 3, 6, -0.4, 0, TAU); ctx.fill();
-    });
+    const tw = w + 20, tx = x - 10, base = 12;
+    ctx.fillStyle = '#8a4a32'; ctx.fillRect(tx + 2, o.y2 - base, tw - 4, base);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; for (let k = 0; k < 3; k++) ctx.fillRect(tx + 2, o.y2 - base + k * 4, tw - 4, 1);
+    const ty = y + 4, th = h - base - 4;
+    const g = ctx.createLinearGradient(tx, 0, tx + tw, 0); g.addColorStop(0, '#3a3a3e'); g.addColorStop(0.35, '#1c1c20'); g.addColorStop(1, '#0c0c0e');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(tx, ty + 6); ctx.lineTo(tx + tw, ty + 6); ctx.lineTo(tx + tw - 2, ty + th); ctx.lineTo(tx + 2, ty + th); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1.5; for (let k = 1; k < 4; k++) { ctx.beginPath(); ctx.moveTo(tx + 1, ty + 6 + k * th / 4); ctx.lineTo(tx + tw - 1, ty + 6 + k * th / 4); ctx.stroke(); }
+    ctx.fillStyle = '#26262a'; ctx.beginPath(); ctx.ellipse(tx + tw / 2, ty + 6, tw / 2, 5, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#111'; ctx.beginPath(); ctx.ellipse(tx + tw / 2, ty + 2, 8, 3, 0, 0, TAU); ctx.fill(); ctx.fillRect(tx + tw / 2 - 8, ty + 2, 16, 4); // lid
+    ctx.strokeStyle = '#9aa0a8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(tx + tw - 4, ty + th - 6); ctx.lineTo(tx + tw + 8, ty + th - 6); ctx.lineTo(tx + tw + 8, o.y2); ctx.stroke(); // outlet pipe
+    ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(tx + 4, ty + 10, 3, th - 16);
     return true;
   }
-  if (o.type === 'sign') { // a patterned rug hung out to dry between two bamboo poles
-    const sway = Math.sin(time * 1.6 + o.id) * 3;
-    ctx.fillStyle = '#8a6a3c'; ctx.fillRect(x - 6, y - 40, 5, b.top - y + 40); ctx.fillRect(x + w + 1, y - 40, 5, b.top - y + 40);
-    ctx.strokeStyle = '#d9c9a8'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x - 4, y - 2); ctx.lineTo(x + w + 4, y - 2); ctx.stroke();
-    ctx.save(); ctx.beginPath();
-    ctx.moveTo(x, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w + sway, o.y2 - 8); ctx.lineTo(x + sway, o.y2 - 8); ctx.closePath(); ctx.clip();
-    const g = ctx.createLinearGradient(0, y, 0, o.y2);
-    g.addColorStop(0, '#a3122e'); g.addColorStop(1, '#6e0c22');
-    ctx.fillStyle = g; ctx.fillRect(x - 10, y, w + 20, o.y2 - y);
-    ctx.strokeStyle = '#ffcf6a'; ctx.lineWidth = 3; ctx.strokeRect(x + 6 + sway * 0.3, y + 6, w - 12, o.y2 - y - 22);
-    ctx.fillStyle = '#1f4f8a';                                      // medallions down the middle
-    for (let my = y + 26; my < o.y2 - 26; my += 34) { const mx = x + w / 2 + sway * ((my - y) / (o.y2 - y)); ctx.beginPath(); ctx.moveTo(mx, my - 12); ctx.lineTo(mx + 14, my); ctx.lineTo(mx, my + 12); ctx.lineTo(mx - 14, my); ctx.fill(); ctx.fillStyle = '#ffcf6a'; ctx.fillRect(mx - 2, my - 2, 4, 4); ctx.fillStyle = '#1f4f8a'; }
-    ctx.restore();
-    ctx.strokeStyle = '#ffcf6a'; ctx.lineWidth = 1.5;               // tassels
-    for (let k = x + 4; k < x + w; k += 7) { ctx.beginPath(); ctx.moveTo(k + sway, o.y2 - 8); ctx.lineTo(k + sway + Math.sin(time * 4 + k) * 1.5, o.y2); ctx.stroke(); }
-    ctx.fillStyle = 'rgba(255,207,106,0.10)'; ctx.beginPath(); ctx.ellipse(x + w / 2, b.top - 1, w * 0.7, 5, 0, 0, TAU); ctx.fill();
+  if (o.type === 'sign') { // washing drying on the line: a bedsheet and a sari, pegged and moving in the breeze
+    ctx.fillStyle = '#6b6f78'; ctx.fillRect(x - 6, y - 30, 3, b.top - y + 30); ctx.fillRect(x + w + 3, y - 30, 3, b.top - y + 30);
+    ctx.strokeStyle = '#cfd3da'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x - 5, y - 2); ctx.quadraticCurveTo(x + w / 2, y + 4, x + w + 5, y - 2); ctx.stroke();
+    const cloth = (cx, cw, col, trim, len) => {
+      const sway = Math.sin(time * 1.8 + cx * 0.05 + o.id) * 4;
+      ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(cx, y + 1); ctx.lineTo(cx + cw, y + 1);
+      ctx.quadraticCurveTo(cx + cw + sway * 0.6, y + len * 0.6, cx + cw + sway, y + len); ctx.lineTo(cx + sway, y + len); ctx.quadraticCurveTo(cx + sway * 0.4, y + len * 0.5, cx, y + 1); ctx.fill();
+      if (trim) { ctx.fillStyle = trim; ctx.fillRect(cx + sway, y + len - 8, cw, 6); }
+      ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.fillRect(cx + cw * 0.4 + sway * 0.5, y + 4, 2, len - 8);
+      ctx.fillStyle = '#e8d9b0'; ctx.fillRect(cx + 3, y - 3, 3, 7); ctx.fillRect(cx + cw - 6, y - 3, 3, 7); // pegs
+    };
+    const len = o.y2 - y - 6;
+    cloth(x - 2, w * 0.55, ['#f1e6d2', '#d8e8f4', '#f4dfe6'][o.id % 3], null, len);
+    cloth(x + w * 0.55, w * 0.48, ['#e0335a', '#1f8a70', '#f2a516'][o.id % 3], '#ffd36e', len);
+    ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.beginPath(); ctx.ellipse(x + w / 2, b.top - 1, w * 0.6, 4, 0, 0, TAU); ctx.fill();
     return true;
   }
   return false;
@@ -1258,44 +1273,49 @@ function drawBazaarObstacle(ctx, o, x, w, b, time) {
 
 function drawGlassObstacle(ctx, o, x, w, b, time) {
   const y = o.y1, h = o.y2 - o.y1;
-  if (o.type === 'crate') { // a steel server case with blinking status lights
+  if (o.type === 'crate') { // a delivery pallet of boxed supplies, shrink-wrapped
     shadowAt(ctx, x, w, o.y2);
-    const g = ctx.createLinearGradient(x, y, x + w, y + h);
-    g.addColorStop(0, '#7d8fa8'); g.addColorStop(1, '#3a4658');
-    ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
-    ctx.fillStyle = '#2a3342'; for (let k = 0; k < 4; k++) ctx.fillRect(x + 5, y + 7 + k * 8, w - 10, 4);
-    for (let k = 0; k < 4; k++) { const on = Math.sin(time * (5 + k) + o.id * 3 + k) > 0.2; ctx.fillStyle = on ? (k % 2 ? '#5ff2ff' : '#7dff9a') : '#24313f'; ctx.fillRect(x + w - 11, y + 8 + k * 8, 3, 2); }
-    ctx.fillStyle = '#c9d6e6'; ctx.fillRect(x, y, w, 2); ctx.fillStyle = '#1b2230'; for (const cx of [x, x + w - 4]) ctx.fillRect(cx, y, 4, h);
+    ctx.fillStyle = '#9a7650'; ctx.fillRect(x - 4, o.y2 - 6, w + 8, 6); ctx.fillStyle = '#4a3622'; for (const k of [0, 0.45, 0.9]) ctx.fillRect(x - 4 + (w + 4) * k, o.y2 - 4, 4, 4);
+    cartons(ctx, x, w, o.y2 - 6, h - 6, '#3b6ea8', ['SUPPLY', 'PAPER', 'PARTS'][o.id % 3]);
+    ctx.fillStyle = 'rgba(220,240,255,0.18)'; ctx.fillRect(x - 3, y + 2, w + 6, h - 8);       // film
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(x + 2, y + 6, 2, h - 18);
     return true;
   }
-  if (o.type === 'barrier') { // a frameless glass safety panel on steel feet
+  if (o.type === 'barrier') { // an AC condenser unit: big fan on top, coil grille on the side
     shadowAt(ctx, x, w, o.y2);
-    ctx.fillStyle = 'rgba(160,220,255,0.18)'; ctx.fillRect(x - 6, y, w + 12, h);
-    ctx.strokeStyle = 'rgba(200,240,255,0.85)'; ctx.lineWidth = 2; ctx.strokeRect(x - 6, y, w + 12, h);
-    ctx.fillStyle = 'rgba(255,255,255,0.5)';                         // diagonal glints
-    ctx.beginPath(); ctx.moveTo(x - 2, y + 10); ctx.lineTo(x + 6, y + 4); ctx.lineTo(x + 6, y + 9); ctx.lineTo(x - 2, y + 15); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(x + 8, y + h - 18); ctx.lineTo(x + w + 2, y + h - 30); ctx.lineTo(x + w + 2, y + h - 27); ctx.lineTo(x + 8, y + h - 15); ctx.fill();
-    ctx.fillStyle = '#8a9bb3'; ctx.fillRect(x - 10, o.y2 - 6, 10, 6); ctx.fillRect(x + w, o.y2 - 6, 10, 6);
-    ctx.fillStyle = '#ff4a5a'; ctx.fillRect(x + w / 2 - 6, y + h * 0.45, 12, 3);       // a red warning stripe
+    const ux = x - 12, uw = w + 24;
+    const g = ctx.createLinearGradient(ux, 0, ux + uw, 0); g.addColorStop(0, '#b9c3cf'); g.addColorStop(1, '#6f7b8a');
+    ctx.fillStyle = g; ctx.fillRect(ux, y + 6, uw, h - 6);
+    ctx.fillStyle = 'rgba(30,40,55,0.55)'; for (let k = y + 14; k < o.y2 - 8; k += 4) ctx.fillRect(ux + 4, k, uw - 8, 1.5); // coil grille
+    ctx.fillStyle = '#3a4452'; ctx.fillRect(ux - 2, y + 2, uw + 4, 6);
+    ctx.fillStyle = '#20262f'; ctx.beginPath(); ctx.ellipse(ux + uw / 2, y + 3, uw * 0.38, 3, 0, 0, TAU); ctx.fill();
+    const a = time * 20 + o.id; ctx.strokeStyle = 'rgba(200,215,230,0.6)'; ctx.lineWidth = 2; // spinning fan seen edge-on
+    ctx.beginPath(); ctx.moveTo(ux + uw / 2 - Math.cos(a) * uw * 0.3, y + 3); ctx.lineTo(ux + uw / 2 + Math.cos(a) * uw * 0.3, y + 3); ctx.stroke();
+    ctx.fillStyle = '#4a5462'; ctx.fillRect(ux + 2, o.y2 - 3, 6, 3); ctx.fillRect(ux + uw - 8, o.y2 - 3, 6, 3);
+    ctx.strokeStyle = '#2a2f38'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ux + uw, o.y2 - 14); ctx.lineTo(ux + uw + 12, o.y2 - 14); ctx.lineTo(ux + uw + 12, o.y2); ctx.stroke(); // pipes
+    ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(ux, y + 8, uw, 1);
     return true;
   }
-  if (o.type === 'sign') { // security laser gate: beams switch off for a moment every few seconds
-    const ph = laserPhase(o, time), onFor = LASER_CYCLE - LASER_OFF, on = ph < onFor;
-    const warn = on && ph > onFor - 0.35, a = on ? (warn ? (Math.sin(time * 60) > 0 ? 1 : 0.25) : 1) : 0;
-    ctx.fillStyle = '#1b2638'; ctx.fillRect(x - 4, y - 40, 8, b.top - y + 40); ctx.fillRect(x + w - 4, y - 40, 8, b.top - y + 40);
-    for (let k = 0; k < 6; k++) {                                     // emitters
-      const ly = y + 8 + k * ((o.y2 - y - 16) / 5);
-      ctx.fillStyle = on ? '#ff3b4f' : '#4a1f28'; ctx.fillRect(x - 2, ly - 2, 4, 4); ctx.fillRect(x + w - 2, ly - 2, 4, 4);
-      if (a > 0) {
-        ctx.fillStyle = `rgba(255,59,79,${0.85 * a})`; ctx.fillRect(x, ly - 1, w, 2);
-        ctx.fillStyle = `rgba(255,120,140,${0.25 * a})`; ctx.fillRect(x, ly - 4, w, 8);
-      }
-    }
-    if (a > 0) glow(ctx, x + w / 2, (y + o.y2) / 2, 90, '255,59,79', 0.18 * a);
-    ctx.fillStyle = on ? 'rgba(255,59,79,0.18)' : 'rgba(125,255,154,0.25)';   // floor light: red = slide, green = run through
-    ctx.beginPath(); ctx.ellipse(x + w / 2, b.top - 1, w * 0.75, 5, 0, 0, TAU); ctx.fill();
-    ctx.fillStyle = on ? '#ff8fa0' : '#7dff9a'; ctx.font = '800 11px system-ui, sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(on ? (warn ? '!' : 'LASER') : 'OPEN', x + w / 2, y - 46);
+  if (o.type === 'sign') { // window-cleaning cradle hanging from the tower's maintenance arm; it winches up and down
+    const lift = cradleLift(o, time), dy = -lift * 125, top = y + dy, bot = o.y2 + dy;
+    ctx.fillStyle = '#2a3446'; ctx.fillRect(x - 30, y - 150, w + 60, 8);                     // the arm overhead
+    ctx.fillStyle = '#ffcf3a'; ctx.fillRect(x - 30, y - 150, 10, 8); ctx.fillRect(x + w + 20, y - 150, 10, 8);
+    const rail = bot - 62; // the cradle itself is a waist-high railing on a platform, hung on two wire ropes
+    ctx.strokeStyle = '#1a1f2a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x + 8, y - 142); ctx.lineTo(x + 8, rail); ctx.moveTo(x + w - 8, y - 142); ctx.lineTo(x + w - 8, rail); ctx.stroke();
+    ctx.fillStyle = '#3c4656'; ctx.fillRect(x + 2, rail - 10, 12, 10); ctx.fillRect(x + w - 14, rail - 10, 12, 10); // hoist motors
+    ctx.strokeStyle = '#d7dde6'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x, rail); ctx.lineTo(x + w, rail); ctx.moveTo(x, rail + 22); ctx.lineTo(x + w, rail + 22); ctx.stroke();
+    ctx.lineWidth = 2; ctx.beginPath(); for (let k = x; k <= x + w; k += 21) { ctx.moveTo(k, rail); ctx.lineTo(k, bot - 14); } ctx.stroke();
+    ctx.fillStyle = 'rgba(180,200,220,0.10)'; ctx.fillRect(x, rail, w, bot - 14 - rail);
+    ctx.fillStyle = '#ffcf3a'; ctx.fillRect(x - 4, bot - 16, w + 8, 10);
+    ctx.fillStyle = '#1a1a1a'; for (let k = x - 4; k < x + w + 4; k += 10) ctx.fillRect(k, bot - 16, 5, 10);
+    ctx.fillStyle = '#3c4656'; ctx.fillRect(x + 6, bot - 6, w - 12, 4);
+    ctx.fillStyle = '#2f7de0'; ctx.fillRect(x + w - 22, bot - 32, 12, 14);                    // bucket
+    ctx.fillStyle = '#c9d2dc'; ctx.fillRect(x + 8, bot - 36, 3, 18); ctx.fillRect(x + 4, bot - 38, 12, 3); // squeegee
+    const moving = lift > 0 && lift < 1, blink = Math.sin(time * 10) > 0;
+    ctx.fillStyle = moving && blink ? '#ffb020' : '#5a3a08'; ctx.fillRect(x + w / 2 - 4, rail - 6, 8, 5);
+    if (moving && blink) glow(ctx, x + w / 2, rail - 4, 30, '255,176,32', 0.5);
+    const clear = lift >= 0.7;
+    ctx.fillStyle = clear ? 'rgba(125,255,154,0.22)' : 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(x + w / 2, b.top - 1, w * 0.7, 5, 0, 0, TAU); ctx.fill();
     return true;
   }
   return false;
@@ -1303,20 +1323,16 @@ function drawGlassObstacle(ctx, o, x, w, b, time) {
 
 function drawHarbourObstacle(ctx, o, x, w, b, time) {
   const y = o.y1, h = o.y2 - o.y1;
-  if (o.type === 'barrier') { // oil drums stacked two high, chained, with hazard stripes
+  if (o.type === 'barrier') { // a yellow steel cage of lashing gear, craned up onto the stack
     shadowAt(ctx, x, w, o.y2);
-    const cols = ['#2d6fa8', '#b33a2a', '#2f7d4a'];
-    const drum = (dx, dy, c) => {
-      const g = ctx.createLinearGradient(dx, 0, dx + 30, 0); g.addColorStop(0, mixHex(c, '#ffffff', 0.25)); g.addColorStop(1, mixHex(c, '#000000', 0.35));
-      ctx.fillStyle = g; ctx.fillRect(dx, dy, 30, 35);
-      ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(dx, dy + 10, 30, 2); ctx.fillRect(dx, dy + 23, 30, 2);
-      ctx.fillStyle = mixHex(c, '#000000', 0.5); ctx.beginPath(); ctx.ellipse(dx + 15, dy, 15, 3.5, 0, 0, TAU); ctx.fill();
-    };
-    drum(x - 1, o.y2 - 35, cols[o.id % 3]); drum(x - 1, o.y2 - 72, cols[(o.id + 1) % 3]);
-    ctx.save(); ctx.beginPath(); ctx.rect(x - 1, o.y2 - 56, 30, 8); ctx.clip();         // hazard band
-    ctx.fillStyle = '#ffcf3a'; ctx.fillRect(x - 1, o.y2 - 56, 30, 8);
-    ctx.fillStyle = '#1a1a1a'; for (let k = -10; k < 40; k += 9) { ctx.beginPath(); ctx.moveTo(x + k, o.y2 - 48); ctx.lineTo(x + k + 5, o.y2 - 48); ctx.lineTo(x + k + 13, o.y2 - 56); ctx.lineTo(x + k + 8, o.y2 - 56); ctx.fill(); }
-    ctx.restore();
+    const cx = x - 10, cw = w + 20;
+    ctx.fillStyle = 'rgba(40,40,46,0.85)'; for (let k = 0; k < 5; k++) ctx.fillRect(cx + 6 + k * 6, y + 10, 2.5, h - 12); // lashing rods inside
+    ctx.strokeStyle = '#e2b21c'; ctx.lineWidth = 3; ctx.strokeRect(cx, y + 4, cw, h - 4);
+    ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(226,178,28,0.7)';
+    ctx.beginPath(); for (let k = cx + 8; k < cx + cw; k += 8) { ctx.moveTo(k, y + 4); ctx.lineTo(k, o.y2); } for (let k = y + 12; k < o.y2; k += 8) { ctx.moveTo(cx, k); ctx.lineTo(cx + cw, k); } ctx.stroke();
+    ctx.fillStyle = '#e2b21c'; ctx.fillRect(cx - 2, y, 6, 6); ctx.fillRect(cx + cw - 4, y, 6, 6);  // lifting eyes
+    ctx.fillStyle = '#1a1a1a'; ctx.font = '800 8px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#e2b21c'; ctx.fillRect(cx + 4, o.y2 - 16, cw - 8, 10);
+    ctx.fillStyle = '#1a1a1a'; ctx.fillText('LASHING', cx + cw / 2, o.y2 - 8);
     return true;
   }
   if (o.type === 'sign') { // a container slung from a crane, swaying just inside its footprint

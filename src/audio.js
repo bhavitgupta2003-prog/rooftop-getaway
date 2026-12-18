@@ -174,6 +174,7 @@ export const Sfx = {
     if (mat === 'glass') { noise(t, 0.5, 0.22, { type: 'highpass', f0: 3000, f1: 6000 }); [2637, 3136, 3951, 2349].forEach((f, i) => osc('triangle', f, f * 0.97, t + 0.03 + i * 0.05, 0.18, 0.04, sfxBus, { toEcho: 0.4 })); }
     else if (mat === 'metal') { noise(t, 0.3, 0.18, { type: 'bandpass', f0: 1800, f1: 900, q: 3 }); osc('square', 420, 380, t, 0.35, 0.05, sfxBus, { toEcho: 0.3, filter: { type: 'lowpass', freq: 2500 } }); }
     else if (mat === 'clay') { noise(t, 0.35, 0.22, { type: 'bandpass', f0: 1400, f1: 600, q: 1.2 }); noise(t + 0.05, 0.4, 0.1, { type: 'lowpass', f0: 900, f1: 300 }); }
+    else if (mat === 'card') { noise(t, 0.25, 0.26, { type: 'lowpass', f0: 1400, f1: 300 }); noise(t + 0.04, 0.18, 0.1, { type: 'bandpass', f0: 2400, f1: 1200, q: 1 }); }
     else if (mat === 'powder') { noise(t, 0.6, 0.2, { type: 'lowpass', f0: 2400, f1: 400 }); osc('triangle', 660, 990, t + 0.05, 0.2, 0.05, sfxBus, { toEcho: 0.5 }); }
     else { noise(t, 0.3, 0.24, { type: 'bandpass', f0: 900, f1: 300, q: 0.9 }); osc('square', 110, 60, t, 0.15, 0.08, sfxBus, { filter: { type: 'lowpass', freq: 900 } }); }
   },

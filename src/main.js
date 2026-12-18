@@ -2,7 +2,7 @@
 import { Sfx, Music, Voice, Ambience, settings, setSetting, unlock } from './audio.js';
 import { POSES } from './figure.js';
 import { Rig, drawRig, drawJoints, cloneL, handWorld } from './rig.js';
-import { THEMES, worldOf, obstacleActive, laserPhase, smashLook, drawSky, drawGaps, drawBuildingDepth, drawBuilding, drawObstacle, drawLoot, drawHelicopter, drawWeather, drawForeground, drawVignette, atmosphere, timeOfDay, drawLightGrade } from './world.js';
+import { THEMES, worldOf, obstacleActive, smashLook, drawSky, drawGaps, drawBuildingDepth, drawBuilding, drawObstacle, drawLoot, drawHelicopter, drawWeather, drawForeground, drawVignette, atmosphere, timeOfDay, drawLightGrade } from './world.js';
 import { retrieveChunks, sectionById } from '../shared/library.js';
 import { retrieveTips, situationsFrom } from '../shared/tips.js';
 import { repairChunk, maxGap, PHYS, OBSTACLE_TYPES } from '../shared/validate.js';
@@ -545,15 +545,14 @@ function toMenu() {
 // Dash smash: the hurdle bursts into pieces that tumble away, the Hunter has to dodge the debris.
 function smash(r, o) {
   o.broken = true; r.passed.add(o.id); r.hit.add(o.id);
-  const L = smashLook(G.levelIdx, o.type), cx = o.x + o.w / 2, cy = (o.y1 + o.y2) / 2;
+  const L = smashLook(G.levelIdx), cx = o.x + o.w / 2, cy = (o.y1 + o.y2) / 2;
   for (let i = 0; i < 16; i++) {
     if (G.fx.length > 300) G.fx.shift();
     G.fx.push({ x: cx + (Math.random() - 0.5) * o.w, y: cy + (Math.random() - 0.5) * (o.y2 - o.y1), vx: 120 + Math.random() * 380, vy: -160 - Math.random() * 320,
       life: 0.9 + Math.random() * 0.5, max: 1.4, color: L.cols[i % L.cols.length], size: L.size * (0.5 + Math.random() * 0.7), shard: true, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 18, floor: o.y2 });
   }
-  if (L.puff) for (let i = 0; i < 18; i++) G.fx.push({ x: cx, y: cy, vx: (Math.random() - 0.2) * 260, vy: -60 - Math.random() * 160, life: 1 + Math.random() * 0.6, max: 1.6, color: L.cols[i % L.cols.length] + '99', size: 10, puff: true });
-  if (L.mat === 'clay') burst(cx, cy, '#8fd3ffcc', 14, 200, 220, 2.5); // water from the pots
-  if (L.mat === 'glass') burst(cx, cy, '#ffffffee', 20, 320, 240, 1.8);
+  if (L.mat === 'card') for (let i = 0; i < 8; i++) G.fx.push({ x: cx, y: cy, vx: (Math.random() - 0.2) * 220, vy: -60 - Math.random() * 120, life: 0.8 + Math.random() * 0.5, max: 1.3, color: '#e8dcc499', size: 8, puff: true }); // packing dust
+  else burst(cx, cy, '#e0a866cc', 12, 260, 200, 2); // splinters
   shake(9); G.hitstop = 0.06; play('smash', L.mat);
   if (G.demo) return;
   G.stats.cleanClears++; addStyle(r, 40, 'Smash');
@@ -970,9 +969,9 @@ function updateRunner(r, dt) {
   if (!G.demo && roof && r.onGround && G.levelTime > 2.5) {
     const ahead = roof.obs.find((o) => !o.broken && o.x - r.x > 220 && o.x - r.x < 460);
     const wld = worldOf(G.levelIdx);
-    if (ahead && wld === 'glass' && ahead.type === 'sign' && !HINTS.laser) { HINTS.laser = true; showToast('Laser gate: slide under, or run through when it turns green', 2.8); }
-    else if (ahead && OBSTACLE_TYPES[ahead.type].kind === 'jump' && r.charges > 0 && !HINTS.smash && G.levelTime > 6) {
-      HINTS.smash = true; showToast(G.inputMode === 'touch' ? 'Swipe right to dash and smash through it' : 'Dash (→) into it to smash it', 2.6);
+    if (ahead && wld === 'glass' && ahead.type === 'sign' && !HINTS.cradle) { HINTS.cradle = true; showToast('Window-cleaning cradle: slide under, or run through while it is winched up', 2.8); }
+    else if (ahead && ahead.type === 'crate' && r.charges > 0 && !HINTS.smash && G.levelTime > 6) {
+      HINTS.smash = true; showToast(G.inputMode === 'touch' ? 'Boxes break: swipe right to dash through them' : 'Boxes break: dash (→) through them', 2.6);
     }
   }
   if (!G.demo && !G.zipHinted && r.lastRoof?.zip && r.lastRoof.zip.x0 - r.x < 420 && r.lastRoof.zip.x0 > r.x) {
@@ -986,11 +985,11 @@ function updateRunner(r, dt) {
       if (r.hit.has(o.id)) continue;
       const inX = r.x + 11 > o.x && r.x - 11 < o.x + o.w, inY = r.y > o.y1 + 2 && r.y - h < o.y2 - 2;
       const solid = obstacleActive(o, G.levelIdx, G.time);
-      // glass towers: running upright through a laser gate while it is switched off is a timing trick
+      // glass towers: running upright under the cleaning cradle while it is winched up is a timing trick
       if (inX && inY && !solid && !o.broken && o.type === 'sign') o.timedBy = r.i;
       if (inX && inY && solid) {
         // dashing straight into a crate or barrier smashes it instead of tripping you
-        if (r.dashT > 0 && OBSTACLE_TYPES[o.type].kind === 'jump') { smash(r, o); continue; }
+        if (r.dashT > 0 && o.type === 'crate') { smash(r, o); continue; } // boxes and crates break; tanks and machines do not
         r.hit.add(o.id);
         if (r.invulnT <= 0) {
           r.stumbleT = 0.45; r.invulnT = 0.8; r.dashT = 0;
@@ -1005,7 +1004,7 @@ function updateRunner(r, dt) {
       // cleared cleanly: build a streak; every 3 in a row earns a dash charge
       if (!r.hit.has(o.id) && !r.passed.has(o.id) && o.x + o.w < r.x - 12) {
         r.passed.add(o.id); G.stats.cleanClears++;
-        if (o.timedBy === r.i && !G.demo) { addStyle(r, 25, 'Laser timed'); floatText(o.x + o.w / 2, o.y1 - 30, 'Timed it!', '#7dff9a', true); play('perfect'); bumpStreak(r); continue; }
+        if (o.timedBy === r.i && !G.demo) { addStyle(r, 25, 'Cradle timed'); floatText(o.x + o.w / 2, o.y1 - 30, 'Timed it!', '#7dff9a', true); play('perfect'); bumpStreak(r); continue; }
         addStyle(r, 5, OBSTACLE_TYPES[o.type].kind === 'slide' ? 'Slide' : r.jumpKind === 'vault' ? 'Vault' : r.jumpKind === 'kong' ? 'Dive vault' : 'Clean');
         if (!bumpStreak(r)) { floatText(o.x + o.w / 2, o.y1 - 14, r.jumpKind === 'vault' ? 'Vault' : r.jumpKind === 'kong' && !r.onGround ? 'Dive vault' : 'Clean', '#ffffffcc'); play('clean', r.streak); }
         if (r.perfectId === o.id) { r.perfectId = null; G.stats.perfects++; addStyle(r, 30, 'Perfect'); floatText(o.x + o.w / 2, o.y1 - 40, 'Perfect!', COLORS.ice, true); play('perfect'); radioLine('perfect', 'driver'); }

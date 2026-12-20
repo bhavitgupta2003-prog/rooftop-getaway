@@ -20,7 +20,7 @@ const LEVELS = [
   { name: 'Glass Tower District', tag: 'Night among glass skyscrapers and helipads', speed: 390, chunks: 5, sky: ['#071226', '#1f3d6b'], far: '#142846', near: '#0f1d36', win: '#9fe8ff' },
   { name: 'Storm Harbour', tag: 'Rain on stacked containers above the sea', speed: 440, chunks: 6, sky: ['#14081c', '#6a2147'], far: '#2b1030', near: '#1d0b22', win: '#ff9fc4' },
 ];
-const COLORS = { p1: '#8be9ff', p2: '#ffa94d', hunter: '#ff3b5c', sodium: '#ffb547', cash: '#5be3a1', ink: '#130e2e' };
+const COLORS = { p1: '#8be9ff', p2: '#ffa94d', hunter: '#ff3b5c', sodium: '#ffb547', cash: '#5be3a1', ink: '#0f0d12' };
 // Each racer's colour and hoodie, by seat in the race (seat 0 is you, or the room's host).
 const SLOTS = [{ color: '#8be9ff', outfit: 'runner' }, { color: '#ffa94d', outfit: 'p2' }, { color: '#6be38a', outfit: 'p3' }, { color: '#e48bff', outfit: 'p4' }];
 // Bot rivals: how early they react to a hurdle, how often they fumble one, and how keen they are to dash.
@@ -50,6 +50,11 @@ const aggressionOf = (speed) => 0.1 + (clamp(speed, 1, 10) - 1) * 0.09;
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
+// 3D view: a WebGL canvas under the 2D one (src/three/view3d.js). The 2D canvas keeps the HUD and
+// text on top. Loaded on demand, and the game falls back to the flat 2D drawing if WebGL is missing.
+const canvas3d = document.getElementById('game3d');
+let view3d = null, view3dFailed = false;
+if (settings.view3d == null) settings.view3d = true; // 3D is on unless you switch it off
 let renderScale = 1, cssScale = 1;
 
 // Phone notches: keep the canvas inside the safe area (read from CSS env() via a hidden probe).
@@ -66,6 +71,8 @@ function resize() {
   canvas.width = Math.round(W * cssScale * dpr);
   canvas.height = Math.round(H * cssScale * dpr);
   renderScale = cssScale * dpr;
+  canvas3d.style.width = canvas.style.width; canvas3d.style.height = canvas.style.height;
+  view3d?.resize(Math.round(W * cssScale), Math.round(H * cssScale));
 }
 addEventListener('resize', resize);
 resize();
@@ -620,7 +627,7 @@ function finishSolo(escaped) {
   $('resultTitle').textContent = escaped ? (last ? 'You got away with it' : 'Escaped') : 'Game over';
   $('resultBody').innerHTML = `<div class="total" id="totalScore">0</div>
     ${isBest ? '<p class="newbest">New best score</p>' : `<p class="memory">Best ${Math.max(best, total)}</p>`}
-    <dl class="tally">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${typeof v === 'number' ? `+${v}` : v}</dd>`).join('')}</dl>`;
+    <dl class="tally">${[['Cash bags', r.loot], ['Style', style], ['Lives left', r.lives], ['Time', `${G.levelTime.toFixed(0)} s`]].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
   countUp($('totalScore'), total);
   Music.play('menu');
   if (!escaped) play('lose');
@@ -854,17 +861,17 @@ function drawTutorial() {
   const a = T.active, st = TUT_STEPS[a.step], touch = G.inputMode === 'touch';
   const r = G.runners[0], camX = r.x - G.camRX, t = G.time;
   ctx.save();
-  ctx.fillStyle = 'rgba(8,5,22,0.5)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(8,7,10,0.5)'; ctx.fillRect(0, 0, W, H);
   // ring around what you are reacting to
-  const tx = a.x - camX, ty = a.y - (r.camY || 0), pr = 26 + 5 * Math.sin(t * 6);
+  const [tx, ty] = use3d() ? view3d.toScreen(a.x, a.y) : [a.x - camX, a.y - (r.camY || 0)], pr = 26 + 5 * Math.sin(t * 6);
   ctx.strokeStyle = COLORS.sodium; ctx.lineWidth = 3; ctx.setLineDash([7, 6]); ctx.lineDashOffset = -t * 30;
   ctx.beginPath(); ctx.arc(tx, ty, pr, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
   const shakeX = a.wrong > 0 ? Math.sin(a.wrong * 60) * 8 : 0;
   ctx.translate(shakeX, 0);
   // step counter and skip
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#0c0820dd'; roundRect(W / 2 - 110, 56, 220, 30, 15); ctx.fill();
-  ctx.fillStyle = '#e9e3ff'; ctx.font = `700 14px ${FONT}`;
+  ctx.fillStyle = '#100e14dd'; roundRect(W / 2 - 110, 56, 220, 30, 15); ctx.fill();
+  ctx.fillStyle = '#f6eedf'; ctx.font = `700 14px ${FONT}`;
   ctx.fillText(`Tutorial ${T.n + 1} of ${TUT_ORDER.length}   ·   ${touch ? 'Skip ✕' : 'Esc to skip'}`, W / 2, 71);
   if (touch) {
     const right = st.need !== 'slide', x0 = right ? W * 0.33 : 0, x1 = right ? W : W * 0.33;
@@ -899,7 +906,7 @@ function drawTutorial() {
       ctx.restore();
     };
     cap(kx - 70, ky, 76, st.key, true);
-    ctx.fillStyle = '#e9e3ff'; ctx.font = `700 18px ${FONT}`; ctx.fillText('or', kx + 4, ky - 6);
+    ctx.fillStyle = '#f6eedf'; ctx.font = `700 18px ${FONT}`; ctx.fillText('or', kx + 4, ky - 6);
     cap(kx + 92, ky, st.alt.length > 1 ? 120 : 76, st.alt, st.alt.length === 1);
     const msg = `Press ${st.key} ${st.keys}`;
     ctx.font = `800 26px ${FONT}`; ctx.lineWidth = 5; ctx.strokeStyle = COLORS.ink; ctx.fillStyle = '#fff';
@@ -1473,7 +1480,7 @@ function drawLane(r, top, height, cropTop = 0) {
     drawRig(ctx, o.rig, camX, { outfit: o.outfit, color: o.color, bag: true, scarf: o.color, time: G.time });
     ctx.font = `700 13px ${FONT}`; ctx.textAlign = 'center';
     const tw = ctx.measureText(o.name).width + 14, ty = o.y - (o.slideT > 0 ? 54 : 86);
-    ctx.fillStyle = '#0c0820c0'; roundRect(ox - tw / 2, ty - 14, tw, 19, 9.5); ctx.fill();
+    ctx.fillStyle = '#100e14c0'; roundRect(ox - tw / 2, ty - 14, tw, 19, 9.5); ctx.fill();
     ctx.fillStyle = o.color; ctx.fillText(o.name, ox, ty);
   }
   // hunter
@@ -1517,7 +1524,7 @@ function drawLane(r, top, height, cropTop = 0) {
   for (const f of G.floats) {
     ctx.globalAlpha = clamp(f.life * 2, 0, 1);
     ctx.font = f.big ? `900 24px ${DISPLAY}` : `700 15px ${FONT}`;
-    ctx.lineWidth = 4; ctx.strokeStyle = '#130e2ecc'; ctx.strokeText(f.text, f.x - camX, f.y);
+    ctx.lineWidth = 4; ctx.strokeStyle = '#0f0d12cc'; ctx.strokeText(f.text, f.x - camX, f.y);
     ctx.fillStyle = f.color; ctx.fillText(f.text, f.x - camX, f.y);
   }
   ctx.globalAlpha = 1;
@@ -1525,6 +1532,79 @@ function drawLane(r, top, height, cropTop = 0) {
 
   drawWeather(ctx, camX, viewW, li, G.time, atm);
   drawForeground(ctx, camX, viewW, G.time, li);
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- 3D view
+// Same game, same rules: only the picture changes. view3d draws the city and the characters; this
+// draws what stays 2D on top of it (name tags, sparks, floating text, the Counter prompt, finale shot).
+function use3d() { return !!view3d && settings.view3d !== false && !view3dFailed; }
+function load3d() {
+  if (view3dFailed || settings.view3d === false) return;
+  if (view3d) { document.body.classList.add('three'); return; }
+  import('./three/view3d.js').then((m) => {
+    try {
+      view3d = new m.View3D(canvas3d);
+      resize();
+      document.body.classList.add('three');
+    } catch (e) { console.warn('3D view unavailable, staying 2D', e); view3dFailed = true; }
+  }).catch((e) => { console.warn('3D view failed to load, staying 2D', e); view3dFailed = true; });
+}
+
+function drawLane3D(r, top, height, cropTop = 0) {
+  const V = view3d, F = G.fin, li = G.levelIdx, TAU = Math.PI * 2;
+  const atm = G.atm = atmosphere(timeOfDay(li, G.demo ? 0.3 : progressOf(r)));
+  V.renderLane(G, r, { top, height, cropTop, W, H, camRX: G.camRX ?? RX, atm });
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, top, W, height); ctx.clip();
+  const at = (x, y) => { const m = V.affineAt(x, y); ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0); ctx.transform(...m); };
+  const reset = () => ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
+  const k = V.affineAt(r.x, r.y)[0]; // screen units per world unit near the runner
+  // zip-line grips and birds, laid into the scene
+  for (const b of G.course.buildings) {
+    if (b.x + b.w < r.x - 600 || b.x > r.x + 1600) continue;
+    const z = b.zip;
+    if (z && !z.used && r.zip !== z) {
+      at(z.x0, z.y0); const p = 0.5 + 0.5 * Math.sin(G.time * 6), x0 = z.x0;
+      ctx.fillStyle = `rgba(139,233,255,${0.25 + 0.35 * p})`; ctx.beginPath(); ctx.arc(x0 + 10, z.y0 + 8, 9 + p * 4, 0, TAU); ctx.fill();
+      ctx.strokeStyle = COLORS.p1; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x0 + 6, z.y0 + 1); ctx.lineTo(x0 + 10, z.y0 + 14); ctx.lineTo(x0 + 14, z.y0 + 1); ctx.stroke();
+    }
+    if (b.birds) for (const bd of b.birds) { at(bd.x, bd.y); drawBird(bd, 0); }
+  }
+  reset();
+  // rivals' name tags
+  if (G.mode !== 'duo') for (const o of G.runners) {
+    if (o === r || !o.alive) continue;
+    const [sx, sy, sz] = V.toScreen(o.x, o.y - (o.slideT > 0 ? 54 : 86));
+    if (sz > 1 || sx < -60 || sx > W + 60) continue;
+    ctx.font = `700 13px ${FONT}`; ctx.textAlign = 'center';
+    const tw = ctx.measureText(o.name).width + 14;
+    ctx.fillStyle = '#100e14c0'; roundRect(sx - tw / 2, sy - 14, tw, 19, 9.5); ctx.fill();
+    ctx.fillStyle = o.color; ctx.fillText(o.name, sx, sy);
+  }
+  // dash afterimages
+  for (const t of r.trail) { ctx.globalAlpha = t.life * 1.2; at(t.x, t.y); drawJoints(ctx, t.L, t.x, t.y, 1, { color: '#8be9ff' }); }
+  ctx.globalAlpha = 1; reset();
+  if (F) { at(F.bullet ? F.bullet.x : F.mx || r.x, F.my || r.y - 40); drawFinaleFx(F, 0); reset(); }
+  if (G.counter && r.alive) { const h = r.hspot || hunterSpot(r); const [sx, sy] = V.toScreen(h.x, h.y - 42); drawCounterPrompt(sx, sy); }
+  // sparks and floating text, each placed where it is in the scene
+  for (const p of G.fx) {
+    const [sx, sy, sz] = V.toScreen(p.x, p.y); if (sz > 1) continue;
+    const sz2 = p.size * k;
+    ctx.globalAlpha = clamp(p.life / p.max, 0, 1); ctx.fillStyle = p.color;
+    if (p.shard) { ctx.save(); ctx.translate(sx, sy); ctx.rotate(p.rot); ctx.beginPath(); ctx.moveTo(-sz2 / 2, -sz2 / 3); ctx.lineTo(sz2 / 2, -sz2 / 2); ctx.lineTo(sz2 / 3, sz2 / 2); ctx.closePath(); ctx.fill(); ctx.restore(); }
+    else if (p.puff) { ctx.globalAlpha *= 0.55; ctx.beginPath(); ctx.arc(sx, sy, sz2, 0, TAU); ctx.fill(); }
+    else ctx.fillRect(sx - sz2 / 2, sy - sz2 / 2, sz2, sz2);
+  }
+  ctx.globalAlpha = 1; ctx.textAlign = 'center';
+  for (const f of G.demo ? [] : G.floats) {   // the home-screen chase stays wordless
+    const [sx, sy, sz] = V.toScreen(f.x, f.y); if (sz > 1) continue;
+    ctx.globalAlpha = clamp(f.life * 2, 0, 1);
+    ctx.font = f.big ? `900 24px ${DISPLAY}` : `700 15px ${FONT}`;
+    ctx.lineWidth = 4; ctx.strokeStyle = '#0f0d12cc'; ctx.strokeText(f.text, sx, sy);
+    ctx.fillStyle = f.color; ctx.fillText(f.text, sx, sy);
+  }
+  ctx.globalAlpha = 1;
   ctx.restore();
 }
 
@@ -1774,11 +1854,12 @@ function progressOf(r) {
 
 function drawHunterMeter(x, y, r, w = 150) {
   const danger = 1 - clamp(r.hunterDist / HUNTER_MAX, 0, 1);
-  ctx.fillStyle = '#0c0820aa'; roundRect(x, y, w, 14, 7); ctx.fill();
-  ctx.fillStyle = danger > 0.7 ? COLORS.hunter : danger > 0.45 ? '#ff8a3d' : '#7d6fc0';
-  roundRect(x + 2, y + 2, Math.max(10, (w - 4) * danger), 10, 5); ctx.fill();
-  ctx.fillStyle = '#e9e3ff'; ctx.font = `600 12px ${FONT}`; ctx.textAlign = 'left';
-  ctx.fillText(danger > 0.7 ? 'Hunter is on you' : 'Hunter', x + w + 8, y + 11);
+  ctx.fillStyle = '#ffffff26'; roundRect(x, y, w, 6, 3); ctx.fill();
+  ctx.fillStyle = danger > 0.7 ? COLORS.hunter : danger > 0.45 ? '#ff8a3d' : '#e4d9c6';
+  roundRect(x, y, Math.max(6, w * danger), 6, 3); ctx.fill();
+  ctx.font = `700 12px ${FONT}`; ctx.textAlign = 'left';
+  ctx.fillStyle = danger > 0.7 ? COLORS.hunter : '#e4d9c6';
+  ctx.fillText(danger > 0.7 ? 'He is on you' : 'Hunter', x + w + 8, y + 7);
 }
 
 function drawHeart(x, y, full) {
@@ -1802,33 +1883,32 @@ function drawRipples(dt) { // a ring where your finger touched, so every tap vis
 }
 function drawHUD() {
   drawRipples(1 / 60);
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.7)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 1;
   const HUD_R = hudRight();
   const lvl = LEVELS[G.levelIdx];
   ctx.textBaseline = 'alphabetic';
   if (G.mode !== 'duo') {
     const r = me();
     for (let i = 0; i < 3; i++) drawHeart(26 + i * 24, 16, i < r.lives);
-    ctx.fillStyle = '#e9e3ff'; ctx.font = `600 13px ${FONT}`; ctx.textAlign = 'left';
-    ctx.fillText(`${lvl.name}, level ${G.levelIdx + 1}`, 92, 30);
-    drawHunterMeter(16, 44, r, 130);
+    drawHunterMeter(16, 40, r, 104);
     if (G.mode !== 'solo') drawRaceHUD(r, HUD_R);
     else {
     // score + cash (right, clear of the pause button)
     ctx.textAlign = 'right'; ctx.font = `900 34px ${DISPLAY}`; ctx.fillStyle = '#fff';
     ctx.fillText(Math.floor(G.score).toString(), W - HUD_R, 40);
     ctx.font = `700 14px ${FONT}`; ctx.fillStyle = COLORS.cash;
-    ctx.fillText(`${r.loot} cash bags`, W - HUD_R, 58);
+    ctx.fillText(`${r.loot} bags`, W - HUD_R, 58);
     }
     const Cb = G.combo;
-    if (Cb.n > 0) {
+    if (Cb.n > 0 && Cb.mult >= 2) {   // only once a real combo is going
       const cx = W - HUD_R, cy = 96;
-      ctx.fillStyle = '#0c0820aa'; roundRect(cx - 210, cy - 26, 222, 44, 10); ctx.fill();
       ctx.font = `900 32px ${DISPLAY}`; ctx.fillStyle = Cb.mult >= 3 ? COLORS.sodium : '#fff';
       ctx.fillText(`x${Cb.mult}`, cx, cy);
-      ctx.fillStyle = '#0c0820aa'; roundRect(cx - 120, cy + 8, 120, 5, 2.5); ctx.fill();
+      ctx.fillStyle = '#100e14aa'; roundRect(cx - 120, cy + 8, 120, 5, 2.5); ctx.fill();
       ctx.fillStyle = Cb.mult >= 3 ? COLORS.sodium : COLORS.p1; roundRect(cx - 120, cy + 8, Math.max(5, 120 * Cb.t / COMBO_T), 5, 2.5); ctx.fill();
-      ctx.font = `700 14px ${FONT}`; ctx.fillStyle = '#e9e3ff';
-      ctx.fillText(Cb.labelT > 0 ? Cb.label : `Combo ${Cb.n}`, cx - 50, cy - 4);
+      ctx.font = `700 14px ${FONT}`; ctx.fillStyle = '#f6eedf';
+      if (Cb.labelT > 0) ctx.fillText(Cb.label, cx - 50, cy - 4);
     }
     drawProgress(W / 2 - 120, 20, 240, progressOf(r), r.color);
     for (const o of G.runners) { // rivals as dots on the same bar
@@ -1838,23 +1918,16 @@ function drawHUD() {
       ctx.beginPath(); ctx.arc(W / 2 - 120 + 240 * progressOf(o), 24, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.globalAlpha = 1;
     }
-    // speed readout under the progress bar: grows as the level goes on
-    const k = G.course.speed / G.course.baseSpeed;
-    ctx.font = `700 12px ${FONT}`; ctx.textAlign = 'center';
-    ctx.fillStyle = k > 1.15 ? COLORS.sodium : '#c9c1f0';
-    ctx.fillText(`Speed x${k.toFixed(2)}`, W / 2, 46);
     // dash charges + streak (bottom left)
     const bx = 16, by = H - 40;
-    ctx.fillStyle = '#0c0820aa'; roundRect(bx, by - 6, 196, 32, 10); ctx.fill();
-    ctx.font = `700 13px ${FONT}`; ctx.textAlign = 'left'; ctx.fillStyle = r.charges ? COLORS.sodium : '#a79fd0';
+    ctx.font = `700 13px ${FONT}`; ctx.textAlign = 'left'; ctx.fillStyle = r.charges ? COLORS.sodium : '#b2a792';
     ctx.fillText('Dash', bx + 10, by + 15);
     for (let i = 0; i < MAX_CHARGES; i++) {
       ctx.fillStyle = i < r.charges ? COLORS.sodium : '#ffffff22';
       roundRect(bx + 46 + i * 22, by + 3, 16, 12, 3); ctx.fill();
       if (i === r.charges) { ctx.fillStyle = '#ffb54788'; roundRect(bx + 46 + i * 22, by + 3, Math.max(2, 16 * r.refill / DASH_REFILL), 12, 3); ctx.fill(); }
     }
-    ctx.fillStyle = '#e9e3ff'; ctx.font = `600 13px ${FONT}`;
-    ctx.fillText(`Streak ${r.streak}`, bx + 122, by + 15);
+    if (r.streak >= 3) { ctx.fillStyle = '#f6eedf'; ctx.font = `600 13px ${FONT}`; ctx.fillText(`Streak ${r.streak}`, bx + 122, by + 15); }
   } else {
     G.runners.forEach((r, i) => {
       const top = i * (H / 2);
@@ -1865,26 +1938,23 @@ function drawHUD() {
     });
     ctx.fillStyle = '#ffffff55'; ctx.fillRect(0, H / 2 - 1, W, 2);
   }
-  // AI status (bottom right)
+  // AI status (bottom right): who is steering the Hunter, and how hard
   ctx.font = `600 12px ${FONT}`; ctx.textAlign = 'right';
-  const who = G.aiSource === 'Claude' ? 'Claude' : 'Offline rules';
-  const txt = `${who} is steering the Hunter, speed ${G.strategy.hunterSpeed}/10, testing ${({ jump: 'jumps', slide: 'slides', gap: 'gaps', mixed: 'everything' })[G.strategy.focus] || G.strategy.focus}`;
-  const tw = ctx.measureText(txt).width + 34;
-  ctx.fillStyle = '#0c0820aa'; roundRect(W - tw - 12, H - 34, tw, 24, 8); ctx.fill();
+  const txt = `${G.aiSource === 'Claude' ? 'Claude' : 'Offline rules'} · Hunter ${G.strategy.hunterSpeed}/10`;
+  const tw = ctx.measureText(txt).width;
   ctx.fillStyle = G.aiSource === 'Claude' ? COLORS.p1 : COLORS.sodium;
-  ctx.beginPath(); ctx.arc(W - tw + 1, H - 22, 3.5, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#e9e3ff'; ctx.fillText(txt, W - 22, H - 18);
-  // control hints for the first seconds
-  if (G.levelTime < 7 && G.mode !== 'duo' && !G.tut) {
-    ctx.globalAlpha = 0.75 * clamp(7 - G.levelTime, 0, 1);
+  ctx.beginPath(); ctx.arc(W - 22 - tw - 9, H - 22, 3.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#e4d9c6'; ctx.fillText(txt, W - 22, H - 18);
+  // control hints for the first seconds (phones; keyboards learn from the tutorial)
+  if (G.levelTime < 6 && G.mode !== 'duo' && !G.tut && G.inputMode === 'touch') {
+    ctx.globalAlpha = 0.8 * clamp(6 - G.levelTime, 0, 1);
     ctx.fillStyle = '#ffffff30'; ctx.fillRect(W * 0.33, 96, 2, H - 160);
     ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = `700 17px ${FONT}`;
-    ctx.fillText('Tap here to slide', W * 0.165, H - 92);
-    ctx.fillText('Tap here to jump', W * 0.665, H - 92);
-    ctx.font = `600 13px ${FONT}`; ctx.fillStyle = '#e9e3ffcc';
-    ctx.fillText('Swipe right to dash, swipe left to brake', W * 0.5, H - 66);
+    ctx.fillText('Tap: slide', W * 0.165, H - 92);
+    ctx.fillText('Tap: jump', W * 0.665, H - 92);
     ctx.globalAlpha = 1;
   }
+  ctx.restore();
 }
 
 // Racing a bot or friends: your place on the right, and a tag at the screen edge for anyone off-screen.
@@ -1892,7 +1962,7 @@ function drawRaceHUD(r, HUD_R) {
   const st = standings(), place = st.indexOf(r) + 1;
   ctx.textAlign = 'right'; ctx.font = `900 36px ${DISPLAY}`; ctx.fillStyle = place === 1 ? COLORS.sodium : '#fff';
   ctx.fillText(ordinal(place), W - HUD_R, 40);
-  ctx.font = `700 14px ${FONT}`; ctx.fillStyle = '#e9e3ff';
+  ctx.font = `700 14px ${FONT}`; ctx.fillStyle = '#f6eedf';
   ctx.fillText(`of ${st.length}  ·  ${r.loot} cash bags`, W - HUD_R, 58);
   let row = 0;
   for (const o of G.runners) {
@@ -1904,13 +1974,13 @@ function drawRaceHUD(r, HUD_R) {
     ctx.font = `700 13px ${FONT}`;
     const tw = ctx.measureText(label).width + 20, y = 126 + row++ * 26;
     const x0 = ahead ? W - HUD_R - tw : 12;
-    ctx.fillStyle = '#0c0820cc'; roundRect(x0, y - 15, tw, 22, 11); ctx.fill();
+    ctx.fillStyle = '#100e14cc'; roundRect(x0, y - 15, tw, 22, 11); ctx.fill();
     ctx.fillStyle = o.color; ctx.textAlign = 'left'; ctx.fillText(label, x0 + 10, y);
   }
 }
 
 function drawProgress(x, y, w, frac, color) {
-  ctx.fillStyle = '#0c0820aa'; roundRect(x, y, w, 8, 4); ctx.fill();
+  ctx.fillStyle = '#100e14aa'; roundRect(x, y, w, 8, 4); ctx.fill();
   ctx.fillStyle = color; roundRect(x, y, Math.max(8, w * frac), 8, 4); ctx.fill();
   ctx.beginPath(); ctx.arc(x + w * frac, y + 4, 6, 0, Math.PI * 2); ctx.fill();
   ctx.font = '15px system-ui'; ctx.textAlign = 'left'; ctx.fillText('🚁', x + w + 6, y + 10);
@@ -1920,32 +1990,25 @@ function showToast(text, t = 3, alert = false) { if (G.quiet) return; G.toast = 
 
 function drawTip() {
   const b = G.tipBanner;
-  if (!b || G.mode === 'duo') return;
+  if (!b || G.mode === 'duo' || G.toast) return;   // one message at a time
+  ctx.save();
   ctx.globalAlpha = clamp(b.t, 0, 1);
-  ctx.font = `600 15px ${FONT}`; ctx.textAlign = 'left';
-  const text = `💡 ${b.text}`;
-  const tw = Math.min(W - 40, ctx.measureText(text).width + 24);
-  ctx.fillStyle = '#0b2a1cee'; roundRect(W / 2 - tw / 2, 120, tw, 28, 8); ctx.fill();
-  ctx.strokeStyle = COLORS.cash; ctx.lineWidth = 1.2; ctx.stroke();
-  ctx.fillStyle = '#d9ffe9'; ctx.textAlign = 'center';
-  ctx.fillText(text, W / 2, 139, W - 60);
-  ctx.globalAlpha = 1;
+  ctx.shadowColor = 'rgba(0,0,0,0.85)'; ctx.shadowBlur = 10;
+  ctx.font = `600 16px ${FONT}`; ctx.textAlign = 'center'; ctx.fillStyle = '#8ff0c0';
+  ctx.fillText(b.text, W / 2, 96, W - 80);
+  ctx.restore();
 }
 
 function drawToast() {
   if (!G.toast) return;
   const { text, t, max, alert } = G.toast;
-  const a = clamp(Math.min(t, max - t + 0.2) * 3, 0, 1);
-  ctx.globalAlpha = a;
-  ctx.font = `700 18px ${FONT}`;
-  const tw = Math.min(W - 60, ctx.measureText(text).width + 30);
-  const y = G.mode !== 'duo' ? 78 : H / 2 - 18;
-  ctx.fillStyle = alert ? '#5a0f22ee' : '#1a1238ee';
-  roundRect(W / 2 - tw / 2, y, tw, 36, 8); ctx.fill();
-  ctx.strokeStyle = alert ? COLORS.hunter : '#ff8fa388'; ctx.lineWidth = 1.5; ctx.stroke();
-  ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
-  ctx.fillText(text, W / 2, y + 24, W - 80);
-  ctx.globalAlpha = 1;
+  ctx.save();
+  ctx.globalAlpha = clamp(Math.min(t, max - t + 0.2) * 3, 0, 1);
+  ctx.shadowColor = 'rgba(0,0,0,0.85)'; ctx.shadowBlur = 10;
+  ctx.font = `italic 700 19px ${FONT}`; ctx.textAlign = 'center';
+  ctx.fillStyle = alert ? '#ff8095' : '#fff';
+  ctx.fillText(text.replace(/^📻\s*/, ''), W / 2, G.mode !== 'duo' ? 96 : H / 2 - 4, W - 80);
+  ctx.restore();
 }
 
 function drawFinaleOverlay(F) {
@@ -1969,7 +2032,15 @@ function drawFinaleOverlay(F) {
 
 function render() {
   ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
-  if (!G.course) {
+  const in3d = use3d();
+  if (in3d) {
+    ctx.clearRect(0, 0, W, H);
+    view3d.begin(G);
+    if (!G.course) { G.atm = atmosphere(0.1); view3d.world.setAtmosphere(G.atm); view3d.renderIdle(G, { W, H }); }
+    else if (G.mode !== 'duo') drawLane3D(G.spectate ? (standings().find((o) => o.alive && !o.finished) || me()) : me(), 0, H);
+    else { drawLane3D(G.runners[0], 0, H / 2, 120); drawLane3D(G.runners[1], H / 2, H / 2, 120); }
+    ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
+  } else if (!G.course) {
     G.atm = atmosphere(0.1);
     drawSky(ctx, G.time * 80, 0, W, 0, G.time, 0, G.atm);
   } else if (G.mode !== 'duo') {
@@ -1978,7 +2049,7 @@ function render() {
     drawLane(G.runners[0], 0, H / 2, 120);
     drawLane(G.runners[1], H / 2, H / 2, 120);
   }
-  if (G.atm) drawLightGrade(ctx, W, G.atm);
+  if (G.atm && !in3d) drawLightGrade(ctx, W, G.atm);
   if (G.atm && G.time - (G.ambT || 0) > 0.5) { // outdoor ambience follows the sky
     G.ambT = G.time; const a = G.atm;
     Ambience.start();
@@ -2009,7 +2080,7 @@ function render() {
   }
   if (G.screen === 'countdown') {
     const n = Math.ceil(G.countT), f = G.countT - Math.floor(G.countT);
-    ctx.fillStyle = '#130e2e66'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#0f0d1266'; ctx.fillRect(0, 0, W, H);
     ctx.save(); ctx.translate(W / 2, H / 2 + 10); const sc = 1 + f * 0.35; ctx.scale(sc, sc);
     ctx.globalAlpha = clamp(f * 2, 0, 1);
     ctx.font = `900 120px ${DISPLAY}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -2066,6 +2137,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+load3d();
 
 // ---------------------------------------------------------------- UI wiring
 function show(id) { $(id).classList.remove('hidden'); }
@@ -2094,7 +2166,7 @@ function refreshMenu() {
     const i = Number(c.dataset.level);
     c.disabled = i > unlocked;
     c.setAttribute('aria-checked', String(i === chosenLevel));
-    c.querySelector('small').textContent = i > unlocked ? `🔒 Clear level ${i} to unlock` : bests[i] ? `${LEVEL_BLURB[i]} · Best ${bests[i]}` : LEVEL_BLURB[i];
+    c.querySelector('small').textContent = i > unlocked ? '🔒' : '';
   });
   syncAudioButtons();
 }
@@ -2105,6 +2177,7 @@ function syncAudioButtons() {
 function toggleSetting(key) {
   setSetting(key, !settings[key]);
   syncAudioButtons();
+  if (key === 'view3d') { if (settings.view3d) load3d(); else document.body.classList.remove('three'); }
   if (key === 'voice' && settings.voice) Voice.say('Radio on.', 'driver');
   Sfx.ui();
 }
@@ -2115,17 +2188,12 @@ function renderBrainLog() {
   const box = $('brainLog');
   if (!G.brain.length) { box.innerHTML = '<p class="meta">The Hunter has not made a decision yet. Run the first section.</p>'; return; }
   const who = (e) => (e.source === 'claude' ? `Claude (${esc(e.model)})` : e.source === 'fallback' ? 'Rule-based fallback' : 'Offline, on this device');
-  box.innerHTML = G.brain.map((e) => `
+  box.innerHTML = G.brain.slice(0, 4).map((e) => `
     <div class="entry ${e.source === 'claude' ? '' : 'off'}">
       <div class="head">Section ${e.idx}<span>${who(e)}${e.ms != null ? `, ${e.ms} ms` : ''}</span></div>
-      <div class="meta">Mistakes seen: <b>${esc(e.situations.join(', ') || 'none')}</b></div>
-      <div class="meta">Looked up: sections <b>${esc((e.retrieved.sections || []).join(', '))}</b>, tips <b>${esc((e.retrieved.tips || []).join(', ') || 'none')}</b></div>
-      <div class="meta">Decided: section <b>${esc(e.sectionId)}</b>, testing <b>${esc(e.focus)}</b>, Hunter speed <b>${e.hunterSpeed}/10</b></div>
+      <div class="meta">Saw <b>${esc(e.situations.join(', ') || 'no mistakes')}</b>, looked up <b>${esc((e.retrieved.sections || []).join(', '))}</b>, chose <b>${esc(e.sectionId)}</b> at speed <b>${e.hunterSpeed}/10</b>${e.errors.length ? `, validator fixed ${e.errors.length}` : ''}</div>
       <div class="say">“${esc(e.taunt)}”</div>
-      ${e.tip ? `<div class="tipline">Tip: ${esc(e.tip)}</div>` : ''}
-      ${e.reasoning ? `<div class="meta">Why: ${esc(e.reasoning)}</div>` : ''}
-      <div class="meta">Validator: ${e.errors.length ? `${e.errors.length} field(s) replaced. ${esc(e.errors.slice(0, 2).join('; '))}` : 'passed'}</div>
-      ${e.note ? `<div class="meta">Note: ${esc(e.note)}</div>` : ''}
+      ${e.reasoning ? `<div class="meta">${esc(e.reasoning)}</div>` : ''}
     </div>`).join('');
 }
 
@@ -2517,7 +2585,7 @@ function renderSheet() {
       <div class="mp-choices" role="radiogroup" aria-label="Bot skill">${Object.entries(BOT_LEVELS).map(([k, b]) => `
         <button class="mp-choice" data-action="pickBot" data-bot="${k}" role="radio" aria-checked="${k === G.botLevel}"><b>${b.name}</b><small>${b.blurb}</small></button>`).join('')}
       </div>
-      <p class="mp-note">Rooftop: <b>${lvlName(chosenLevel)}</b>. Pick another on the home screen.</p>
+      <p class="mp-blurb">${esc(BOT_LEVELS[G.botLevel]?.blurb || '')}</p>
       <div class="row"><button class="btn go" data-action="botStart">Start race</button><button class="btn ghost" data-action="mpClose">Back</button></div>`;
   } else if (mpView === 'friends') {
     card.innerHTML = `<h2>Play with friends</h2>

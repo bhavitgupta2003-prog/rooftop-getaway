@@ -14,6 +14,7 @@
 </head>
 <body>
   <div id="stage">
+    <canvas id="game3d" aria-hidden="true"></canvas>
     <canvas id="game" aria-label="Rooftop Getaway game"></canvas>
     <button id="pauseBtn" class="icon-btn hidden" aria-label="Pause">II</button>
 
@@ -25,66 +26,44 @@
         <button class="tog" data-toggle="music" aria-pressed="true"><span class="ico" aria-hidden="true">♫</span>Music</button>
         <button class="tog" data-toggle="sfx" aria-pressed="true"><span class="ico" aria-hidden="true">✦</span>Effects</button>
         <button class="tog" data-toggle="voice" aria-pressed="true"><span class="ico" aria-hidden="true">◉</span>Voice</button>
+        <button class="tog" data-toggle="view3d" aria-pressed="true"><span class="ico" aria-hidden="true">◆</span>3D</button>
       </div>
 
+      <p class="tagline">He learns how you run.</p>
+
       <section class="home-main">
-        <p class="pitch">You grabbed the cash. Reach the helicopter before the Hunter catches you. He learns how you run.</p>
-        <div class="cta">
-          <button class="btn go" data-action="solo">Start the getaway</button>
-          <button class="btn ghost" data-action="howto">How to play</button>
-        </div>
-        <div class="cta modes">
-          <button class="btn ghost" data-action="botMenu"><span class="m-ico" aria-hidden="true">◎</span>Race a bot</button>
-          <button class="btn ghost" data-action="friendsMenu"><span class="m-ico" aria-hidden="true">⇄</span>Play with friends</button>
-        </div>
-        <p class="best">Best score <b id="bestScore">0</b></p>
+        <button class="btn go play" data-action="solo">Play</button>
+        <nav class="links" aria-label="More ways to play">
+          <button class="link" data-action="botMenu">Race a bot</button>
+          <button class="link" data-action="friendsMenu">Play with friends</button>
+          <button class="link" data-action="howto">How to play</button>
+        </nav>
       </section>
 
-      <ul class="keys" aria-label="Controls">
-        <li><kbd>↑</kbd><span class="g">Tap right</span> Jump</li>
-        <li><kbd>↓</kbd><span class="g">Tap left</span> Slide</li>
-        <li><kbd>→</kbd><span class="g">Swipe right</span> Dash</li>
-        <li><kbd>←</kbd><span class="g">Swipe left</span> Brake</li>
-      </ul>
-
-      <section class="board" aria-labelledby="boardTitle">
-        <h2 id="boardTitle">Pick your rooftop</h2>
-        <div class="levels" role="radiogroup" aria-labelledby="boardTitle">
-          <button class="lvl" data-level="0" role="radio"><span class="sky" data-sky="0"></span><span class="info"><b>Old City Bazaar</b><span class="pace" data-pace="1"><i></i><i></i><i></i></span><small>Sunset, domes and kites</small></span></button>
-          <button class="lvl" data-level="1" role="radio"><span class="sky" data-sky="1"></span><span class="info"><b>Glass Tower District</b><span class="pace" data-pace="2"><i></i><i></i><i></i></span><small>Night, glass skyscrapers</small></span></button>
-          <button class="lvl" data-level="2" role="radio"><span class="sky" data-sky="2"></span><span class="info"><b>Storm Harbour</b><span class="pace" data-pace="3"><i></i><i></i><i></i></span><small>Rain, containers, the sea</small></span></button>
+      <section class="board">
+        <div class="levels" role="radiogroup" aria-label="Pick your rooftop">
+          <button class="lvl" data-level="0" role="radio"><span class="n">1</span><b>Old City Bazaar</b><small></small></button>
+          <button class="lvl" data-level="1" role="radio"><span class="n">2</span><b>Glass Towers</b><small></small></button>
+          <button class="lvl" data-level="2" role="radio"><span class="n">3</span><b>Storm Harbour</b><small></small></button>
         </div>
+        <p class="best">Best <b id="bestScore">0</b></p>
       </section>
 
-      <div class="ticker" aria-live="off"><span class="on-air">Hunter radio</span><span id="tickerText"></span></div>
+      <div class="ticker" aria-live="off"><span class="on-air">Hunter</span><span id="tickerText"></span></div>
     </div>
 
     <!-- Full instructions -->
     <div id="howtoSheet" class="overlay hidden">
       <div class="card wide howto-sheet">
         <h2>How to play</h2>
-        <div class="howto-grid">
-          <ul class="controls">
-            <li><kbd>↑</kbd><span><b>Jump</b> over crates, barriers and gaps. On a phone, tap the right side.</span></li>
-            <li><kbd>↓</kbd><span><b>Slide</b> under neon signs. Tap the left side or swipe down.</span></li>
-            <li><kbd>→</kbd><span><b>Dash</b> to pull away from the Hunter. Swipe right. Uses one charge; charges refill on their own every 5 seconds.</span></li>
-            <li><kbd>←</kbd><span><b>Brake</b> to time a tricky jump. Swipe left, or hold ← on a keyboard. The Hunter gains on you.</span></li>
-          </ul>
-          <ul class="rules">
-            <li><b>Goal:</b> reach the helicopter at the end of the level.</li>
-            <li><b>Lives:</b> 3. Falling or getting grabbed costs one, and you restart from the last checkpoint.</li>
-            <li><b>Smash:</b> dash straight into boxes or crates to break through them. The debris slows the Hunter. Water tanks, AC units and cages are solid: jump them.</li>
-            <li><b>Each world is different:</b> cardboard cartons, black water tanks and washing on the line in the bazaar. Delivery pallets, AC units and a window-cleaning cradle in the towers (the cradle winches up for a moment: run through then, or slide under). Cargo crates, lashing-gear cages and container loads swinging from cranes at the harbour.</li>
-            <li><b>Streaks:</b> clear 3 obstacles in a row for an instant bonus dash charge (up to 3). Jump or slide late but safe for a Perfect.</li>
-            <li><b>Combo:</b> clean clears, perfects, flips, close calls and cash build a combo up to x5 that multiplies your style points. Getting hit breaks it.</li>
-            <li><b>Big moments:</b> big gaps slow time for a hero leap (flips count double). Jump near the edge to grab a zipline. When the Hunter is about to grab you, time slows: tap, or press any key, to kick him back.</li>
-            <li><b>Parkour:</b> you vault crates, dive over barriers, climb ledges you jump short of, and roll out of big drops on your own. Tap jump again in mid-air to flip (+25), or twice for a double flip (+75). Finish the spin before you land or you stumble.</li>
-            <li><b>Score:</b> 1 per metre, 50 per cash bag, 500 for escaping, 100 for each life left, plus a time bonus that drops every second.</li>
-            <li><b>Levels:</b> clear one to unlock the next. Replay any unlocked level to beat your best.</li>
-            <li><b>Multiplayer:</b> race a bot (Rookie, Pro or Legend), play split screen with a friend on one device, or create an online room and share the 4-letter code with up to 3 friends. First to the helicopter wins.</li>
-            <li><b>The AI Hunter:</b> after each section he studies your mistakes, picks the next rooftops to test them, sets his speed and radios you a taunt. Your driver radios a tip.</li>
-          </ul>
-        </div>
+        <ul class="controls">
+          <li><kbd>↑</kbd><span><b>Jump</b> crates, barriers and gaps. Tap again in the air to flip.</span></li>
+          <li><kbd>↓</kbd><span><b>Slide</b> under signs.</span></li>
+          <li><kbd>→</kbd><span><b>Dash</b> away, or smash through boxes.</span></li>
+          <li><kbd>←</kbd><span><b>Brake</b> to time a jump.</span></li>
+        </ul>
+        <p class="howto-touch">On a phone: tap right to jump, tap left to slide, swipe to dash or brake.</p>
+        <p class="howto-goal">Reach the helicopter. The Hunter studies your mistakes and builds the next rooftops to test them.</p>
         <div class="howto-actions"><button class="btn ghost" data-action="replayTutorial">Replay tutorial</button>
         <button class="btn go" data-action="closeHowto">Got it</button></div>
       </div>
@@ -118,16 +97,17 @@
           <h2>Paused</h2>
           <div class="row">
             <button class="btn go" data-action="resume">Resume</button>
-            <button class="btn" data-action="restart">Restart level</button>
-            <button class="btn" data-action="menu">Main menu</button>
+            <button class="link" data-action="restart">Restart</button>
+            <button class="link" data-action="menu">Main menu</button>
           </div>
           <div class="audio inline" role="group" aria-label="Sound">
             <button class="tog" data-toggle="music" aria-pressed="true"><span class="ico" aria-hidden="true">♫</span>Music</button>
             <button class="tog" data-toggle="sfx" aria-pressed="true"><span class="ico" aria-hidden="true">✦</span>Effects</button>
             <button class="tog" data-toggle="voice" aria-pressed="true"><span class="ico" aria-hidden="true">◉</span>Voice</button>
+        <button class="tog" data-toggle="view3d" aria-pressed="true"><span class="ico" aria-hidden="true">◆</span>3D</button>
           </div>
         </div>
-        <h3>What the Hunter's AI decided</h3>
+        <h3>What the Hunter decided</h3>
         <div id="brainLog" class="brain"></div>
       </div>
     </div>

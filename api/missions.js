@@ -9,7 +9,7 @@
 //  5a.            Whole reply falls back to the rule-based picks if there is no key, an error, or no reply in 5 s.
 
 import Anthropic from '@anthropic-ai/sdk';
-import { claudeConnection, claudeKey } from '../shared/claude-connection.js';
+import { claudeConnection, claudeKey, askClaude } from '../shared/claude-connection.js';
 import { profileSituations, retrieveMissions, ruleMissions, fairTarget } from '../shared/missions.js';
 
 const AI_TIMEOUT_MS = 5000; // missions are set on the home screen, so there is a little more time than mid-run
@@ -83,34 +83,17 @@ const REPLY_SCHEMA = {
   additionalProperties: false,
 };
 
-let conn;            // created on first use: { client, model, via }
-let plainJSON = false; // set if the provider refuses schema-constrained output; the prompt still asks for JSON
+let conn; // created on first use: { client, models, via }
 async function callClaude(system, user) {
-  // One retry-free attempt with a hard timeout: the game falls back to rules instead of waiting.
+  // No retries and a hard timeout: the game falls back to rules instead of waiting.
+  // (Haiku thinks by default and thinking counts toward max_tokens, so 1024 leaves room. No temperature: 5.x rejects it.)
   conn ??= claudeConnection(AI_TIMEOUT_MS);
-  const ask = () => conn.client.messages.create({
-    model: conn.model,
-    max_tokens: 1024, // Haiku 5.5 thinks by default and thinking counts toward max_tokens
-    // Low effort keeps each decision fast and cheap; the schema keeps the reply valid JSON.
-    // (No temperature: Haiku 5.5 rejects non-default sampling.)
-    output_config: plainJSON ? { effort: 'low' } : { effort: 'low', format: { type: 'json_schema', schema: REPLY_SCHEMA } },
-    system,
-    messages: [{ role: 'user', content: user }],
-  });
   try {
-    let msg;
-    try {
-      msg = await ask();
-    } catch (err) {
-      // Through OpenRouter, fall back once to prompt-only JSON if the schema option is not accepted.
-      if (conn.via !== 'openrouter' || plainJSON || !(err instanceof Anthropic.BadRequestError)) throw err;
-      plainJSON = true;
-      msg = await ask();
-    }
+    const { msg, model } = await askClaude(conn, { system, user, schema: REPLY_SCHEMA });
     if (msg.stop_reason === 'refusal') throw new Error('model declined the request');
     if (msg.stop_reason === 'max_tokens') throw new Error('reply cut off at max_tokens');
     // Read blocks by type: a reply can start with a thinking block before the text.
-    return msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+    return { text: msg.content.filter((b) => b.type === 'text').map((b) => b.text).join(''), model };
   } catch (err) {
     if (err instanceof Anthropic.APIConnectionTimeoutError) throw new Error(`slower than ${AI_TIMEOUT_MS / 1000}s`);
     if (err instanceof Anthropic.AuthenticationError) throw new Error(`API key rejected by ${conn.via === 'openrouter' ? 'OpenRouter' : 'Anthropic'}`);
@@ -164,11 +147,11 @@ export default async function handler(req, res) {
   }
   try {
     const { system, user } = buildPrompt(input, situations, pool);
-    const text = await callClaude(system, user);
+    const { text, model } = await callClaude(system, user);
     const a = text.indexOf('{'), b = text.lastIndexOf('}');
     if (a < 0 || b <= a) throw new Error('no JSON in reply');
     const { missions, summary, errors } = validateMissions(JSON.parse(text.slice(a, b + 1)), input, pool, rules);
-    return res.status(200).json({ ...base, source: 'claude', model: conn.model, via: conn.via, missions, summary, validator: { errors }, ms: Date.now() - t0 });
+    return res.status(200).json({ ...base, source: 'claude', model, via: conn.via, missions, summary, validator: { errors }, ms: Date.now() - t0 });
   } catch (err) {
     return res.status(200).json({ ...base, source: 'rules', model: null, missions: rules, summary: '', note: `Claude unavailable: ${err.message}`, validator: { errors: [] }, ms: Date.now() - t0 });
   }

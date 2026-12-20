@@ -43,11 +43,10 @@
       </nav>
 
       <div class="gm-play">
-        <button class="gm-play-btn" data-action="solo">
+        <button class="gm-play-btn" data-action="stages">
           <span class="gm-play-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg>Play</span>
-          <span class="gm-play-stage" id="playStage">Stage 1 · Old City Bazaar</span>
+          <span class="gm-play-stage" id="playStage">Pick a stage</span>
         </button>
-        <span class="gm-play-stars" id="playStars" aria-label="Stars on this stage"></span>
       </div>
 
     </div>
@@ -55,13 +54,13 @@
     <!-- Stage select -->
     <div id="stagesSheet" class="overlay hidden gm-sheet">
       <div class="gm-panel gm-stages" role="dialog" aria-modal="true" aria-labelledby="stagesTitle">
-        <div class="gm-head"><h2 id="stagesTitle">Stages</h2><button class="gm-round gm-close" data-action="closeSheet" aria-label="Close">✕</button></div>
+        <div class="gm-head"><h2 id="stagesTitle">Choose a stage</h2><button class="gm-round gm-close" data-action="closeSheet" aria-label="Close">✕</button></div>
         <div class="gm-stage-row" role="radiogroup" aria-labelledby="stagesTitle">
           <button class="lvl" data-level="0" role="radio"><span class="sky" data-sky="0"></span><span class="gm-num">1</span><b>Old City Bazaar</b><span class="gm-lstars"></span><small></small></button>
           <button class="lvl" data-level="1" role="radio"><span class="sky" data-sky="1"></span><span class="gm-num">2</span><b>Glass Towers</b><span class="gm-lstars"></span><small></small></button>
           <button class="lvl" data-level="2" role="radio"><span class="sky" data-sky="2"></span><span class="gm-num">3</span><b>Storm Harbour</b><span class="gm-lstars"></span><small></small></button>
         </div>
-        <p class="gm-hint">★ Escape &nbsp; ★ Lose no lives &nbsp; ★ Grab 60% of the cash</p>
+        <p class="gm-hint">Tap a stage to play &nbsp;·&nbsp; ★ Escape &nbsp; ★ Lose no lives &nbsp; ★ Grab 60% of the cash</p>
       </div>
     </div>
 
@@ -117,7 +116,10 @@
           <p id="introMemory" class="memory"></p>
           <p id="introTip" class="memory tip"></p>
         </div>
-        <button id="startBtn" class="btn go gm-btn" disabled>Run</button>
+        <div class="gm-btns intro-btns">
+          <button class="btn gm-btn gm-sq" data-action="introBack" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 4.5L8 12l7.5 7.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button id="startBtn" class="btn go gm-btn" disabled>Run</button>
+        </div>
       </div>
     </div>
 

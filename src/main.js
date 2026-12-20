@@ -672,6 +672,13 @@ function finishDuo(winner) {
   show('result');
 }
 
+// Back from a stage intro: solo goes back to the stage picker, races go back home.
+function introBack() {
+  const solo = G.mode === 'solo';
+  toMenu();
+  if (solo) show('stagesSheet');
+}
+
 function toMenu(keepRoom = false) {
   Heli.stop(0.4);
   if (!keepRoom) leaveRoom();
@@ -1460,7 +1467,9 @@ addEventListener('keydown', (e) => {
   if (k === 'm' || k === 'M') { toggleSetting('music'); return; }
   if (k === 'v' || k === 'V') { toggleSetting('voice'); return; }
   if (G.screen === 'intro' && (k === 'Enter' || k === ' ') && !$('startBtn').disabled) { beginPlay(); return; }
-  if (G.screen === 'menu' && k === 'Enter' && !openSheets().length) { startGame('solo', chosenLevel); return; }
+  if (G.screen === 'intro' && k === 'Escape') { introBack(); return; }
+  if (G.screen === 'menu' && k === 'Enter' && !openSheets().length) { show('stagesSheet'); return; }
+  if (G.screen === 'menu' && k === 'Enter' && openSheets().join() === 'stagesSheet') { hide('stagesSheet'); startGame('solo', chosenLevel); return; }
   if (G.mode === 'duo') {
     if (k === 'w' || k === 'W') act(0, 'jump');
     if (k === 's' || k === 'S') act(0, 'slide');
@@ -1753,7 +1762,7 @@ function startFinale(r) {
   $('pauseBtn').classList.add('hidden');
   G.toast = null; G.tipBanner = null;
   Music.duck(true); Voice.stop();
-  play('brake'); if (!G.demo && !G.quiet) Heli.start();
+  play('brake');
 }
 
 function fire(F) {
@@ -1793,7 +1802,7 @@ function updateFinale(dt) {
     const k = T - F.blowT;
     if (Math.random() < dt * 14 && r.rig.L) { const h = handWorld(r.rig); G.fx.push({ x: h.x + h.dx * 16, y: h.y + h.dy * 16, vx: (Math.random() - 0.5) * 20, vy: -40 - Math.random() * 30, life: 0.8, max: 0.8, color: '#d8d2ffaa', size: 3 }); }
     F.spin = k > 0.55 && k < 0.95 ? ((k - 0.55) / 0.4) * TAU * 2 : 0;
-    if (k > 1.15) { F.phase = 'run'; F.facing = 1; F.gunOut = false; F.spin = 0; Voice.say('Get in! Go, go, go!', 'driver'); }
+    if (k > 1.15) { F.phase = 'run'; F.facing = 1; F.gunOut = false; F.spin = 0; Voice.say('Get in! Go, go, go!', 'driver'); Heli.start(); } // the chopper is heard only for the getaway itself
   } else if (F.phase === 'run') {
     rs = { mode: 'run' };
     r.x += 280 * dt; r.phase += (280 * dt) / 30;
@@ -2304,8 +2313,7 @@ function refreshMenu() {
     const ls = c.querySelector('.gm-lstars'); if (ls) ls.innerHTML = starsHTML(stars[i] || 0);
   });
   $('starTotal').textContent = Object.values(stars).reduce((a, b) => a + b, 0);
-  $('playStage').textContent = `Stage ${chosenLevel + 1} · ${LEVELS[chosenLevel].name}`;
-  $('playStars').innerHTML = starsHTML(stars[chosenLevel] || 0);
+  $('playStage').textContent = `${unlocked + 1} of 3 stages open`;
   syncAudioButtons();
   syncCtrl();
 }
@@ -2343,7 +2351,7 @@ document.addEventListener('click', (e) => {
   unlock();
   if (G.screen === 'menu' && Music.mode === 'off') Music.play('menu');
   if (t.dataset.toggle) { toggleSetting(t.dataset.toggle); return; }
-  if (t.dataset.level != null) { chosenLevel = Number(t.dataset.level); Sfx.select(); refreshMenu(); if (G.demo) G.levelIdx = chosenLevel; setTimeout(() => hide('stagesSheet'), 180); return; }
+  if (t.dataset.level != null) { chosenLevel = Number(t.dataset.level); Sfx.select(); refreshMenu(); if (G.demo) G.levelIdx = chosenLevel; const lv = chosenLevel; setTimeout(() => { hide('stagesSheet'); if (G.screen === 'menu') startGame('solo', lv); }, 220); return; }
   const a = t.dataset.action;
   Sfx.ui();
   if (a === 'howto') { show('howtoSheet'); return; }
@@ -2354,6 +2362,7 @@ document.addEventListener('click', (e) => {
   if (a === 'closeSheet') { hide('stagesSheet'); hide('settingsSheet'); return; }
   if (a === 'ctrl') { G.ctrl = t.dataset.ctrl === 'zones' ? 'zones' : 'swipe'; localStorage.setItem('rg_controls', G.ctrl); syncCtrl(); return; }
   if (mpAction(a, t)) return;
+  if (a === 'introBack') { introBack(); return; }
   if (a === 'solo') startGame('solo', chosenLevel);
   else if (a === 'resume') resume();
   else if (a === 'restart' && G.mode !== 'online') { G.score = G.levelStartScore; if (G.mode === 'solo') G.lives = Math.max(G.lives, 1); startLevel(G.levelIdx); }

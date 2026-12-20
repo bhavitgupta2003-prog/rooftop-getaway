@@ -760,3 +760,10 @@ h3 { color: var(--muted); font-size: 14px; margin-top: 18px; }
 /* the stage intro is just the stage and the Run button: no Hunter quote */
 #intro .radio { display: none; }
 #intro .level-name { margin-bottom: 22px; }
+/* stage cards are play buttons: an open stage shows a PLAY chip */
+.gm-stage-row .lvl:not(:disabled)::after { content: "▶ PLAY"; display: block; position: static; inset: auto; width: auto; height: auto; transform: none; opacity: 1; margin-top: 2px; padding: 4px 14px; border-radius: 999px; background: linear-gradient(180deg, #ffe066, #ffa726); color: #3a1d00; font: 400 14px var(--game); box-shadow: 0 3px 0 #b35a00; }
+.gm-stage-row .lvl[aria-checked="true"] { border-color: var(--edge); box-shadow: 0 5px 0 var(--edge); }
+.gm-stage-row .lvl:not(:disabled):hover { border-color: #ffd24a; }
+/* stage intro: Back beside Run */
+.intro-btns { justify-content: flex-start; margin-top: 0; }
+#intro .btn.gm-btn { font-family: var(--game); font-weight: 400; }

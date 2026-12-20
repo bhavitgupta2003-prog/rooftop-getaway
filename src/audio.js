@@ -206,47 +206,32 @@ export const Sfx = {
 };
 
 // ---------------------------------------------------------------- helicopter
-// A real-sounding chopper instead of a burst of noise: rotor blade slaps scheduled ahead of time
-// (two blades, one slap louder than the other, ~11 a second), each a low "whomp" with a little
-// air crack on top, over a turbine whine, a tail-rotor buzz and the wind of the downwash.
-// start() when it comes into view, lift() as it takes off, stop() fades it away.
+// Kept deliberately quiet: a soft rotor beat (a low, muffled thump about 9 times a second)
+// over a faint rush of air. start() as you run for it, lift() on take-off, stop() fades it away.
 export const Heli = {
   cur: null,
   start() {
     if (!ready() || this.cur) return;
-    const t = ac.currentTime, bus = ac.createGain();
-    bus.gain.setValueAtTime(0.0001, t); bus.gain.exponentialRampToValueAtTime(0.75, t + 1.4); bus.connect(sfxBus);
-    const h = { bus, rate: 10.8, nextT: t + 0.05, blade: 0, loops: [] };
-    const tone = (type, f, vol, lp) => {
-      const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f; g.gain.value = vol;
-      let n = o; if (lp) { const fl = ac.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = lp; o.connect(fl); n = fl; }
-      n.connect(g).connect(bus); o.start(t); h.loops.push(o); return o;
-    };
-    h.whine = [tone('sine', 1960, 0.0045), tone('sine', 2940, 0.0025)];          // the turbine
-    const tail = tone('sawtooth', 46, 0.018, 320);                                  // tail rotor buzz
-    const wob = ac.createOscillator(), wg = ac.createGain(); wob.frequency.value = 0.7; wg.gain.value = 3;
-    wob.connect(wg).connect(tail.frequency); wob.start(t); h.loops.push(wob);
+    const t = ac.currentTime, bus = ac.createGain(), lp = ac.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 700; // muffled: no hiss, no whine
+    bus.gain.setValueAtTime(0.0001, t); bus.gain.exponentialRampToValueAtTime(0.32, t + 1.2);
+    bus.connect(lp).connect(sfxBus);
+    const h = { bus, rate: 9, nextT: t + 0.05, blade: 0, loops: [] };
     if (!noiseBuf) noise(t, 0.01, 0.0001, {}); // makes the shared noise buffer
-    const wash = ac.createBufferSource(), wf = ac.createBiquadFilter(), wgn = ac.createGain();
-    wash.buffer = noiseBuf; wash.loop = true; wf.type = 'lowpass'; wf.frequency.value = 520; wgn.gain.value = 0.06;
-    wash.connect(wf).connect(wgn).connect(bus); wash.start(t); h.loops.push(wash);
+    const air = ac.createBufferSource(), af = ac.createBiquadFilter(), ag = ac.createGain();
+    air.buffer = noiseBuf; air.loop = true; af.type = 'lowpass'; af.frequency.value = 380; ag.gain.value = 0.025;
+    air.connect(af).connect(ag).connect(bus); air.start(t); h.loops.push(air);
     h.timer = setInterval(() => {
       while (h.nextT < ac.currentTime + 0.12) {
-        const at = h.nextT, strong = h.blade++ % 2 === 0, v = strong ? 1 : 0.6;
-        noise(at, 0.09, 0.17 * v, { type: 'lowpass', f0: 300, f1: 90, out: bus, attack: 0.005 });
-        osc('sine', 74, 44, at, 0.1, 0.24 * v, bus, { attack: 0.004 });
-        if (strong) noise(at + 0.005, 0.03, 0.03, { type: 'bandpass', f0: 1600, q: 1.3, out: bus, attack: 0.002 });
+        const at = h.nextT, v = h.blade++ % 2 ? 0.75 : 1;
+        osc('sine', 68, 46, at, 0.09, 0.16 * v, bus, { attack: 0.006 });
+        noise(at, 0.07, 0.06 * v, { type: 'lowpass', f0: 240, f1: 110, out: bus, attack: 0.006 });
         h.nextT += 1 / h.rate;
       }
     }, 25);
     this.cur = h;
   },
-  lift() { // full power: faster, louder, the whine climbs
-    const h = this.cur; if (!h) return;
-    const t = ac.currentTime; h.rate = 12;
-    h.bus.gain.setTargetAtTime(1, t, 0.25);
-    h.whine.forEach((o) => o.frequency.setTargetAtTime(o.frequency.value * 1.12, t, 0.6));
-  },
+  lift() { const h = this.cur; if (!h) return; h.rate = 10; h.bus.gain.setTargetAtTime(0.4, ac.currentTime, 0.3); },
   stop(fade = 1.5) {
     const h = this.cur; if (!h) return;
     this.cur = null;

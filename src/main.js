@@ -704,10 +704,14 @@ function missionStrip(done) {
   return `<div class="gm-mdone"><div><span class="tick">✓</span><span class="t">${what}${all ? ' · all done, new missions on the home screen' : ''}</span><b>+${cash} ₹</b></div></div>`;
 }
 
-// Ask the AI for a new set when there is none, or when all three are done.
+// Ask the AI for a new set when there is none, or when all three are done. A set the backup rules made
+// while the AI was unreachable is swapped for an AI set later, as long as no progress was made on it.
 async function loadMissions(force = false) {
   const M = store.get(MISSION_KEY, null);
-  if (missionsLoading || (!force && M?.set?.length && !M.set.every((m) => m.done))) return;
+  const byRules = M && M.source !== 'ai' && M.source !== 'claude';
+  const untouched = M?.set?.every((m) => !m.done && !(m.best > 0));
+  const retry = byRules && untouched && Date.now() - (M.at || 0) > 10 * 60 * 1000;
+  if (missionsLoading || (!force && !retry && M?.set?.length && !M.set.every((m) => m.done))) return;
   missionsLoading = true;
   const unlocked = store.get('rg_unlocked', 0), profile = store.get('rg_profile', null);
   const recentMissions = store.get('rg_mission_log', []);
@@ -720,7 +724,7 @@ async function loadMissions(force = false) {
   } catch { /* offline: the same rules run in the browser */ }
   if (!data?.missions?.length) data = { source: 'local', missions: ruleMissions(profile, { unlocked, exclude: recentMissions }), summary: '' };
   const set = data.missions.slice(0, 3).map((m) => ({ id: m.id, n: m.n, stage: m.stage || null, why: m.why, best: 0, done: false }));
-  store.set(MISSION_KEY, { set, source: data.source, model: data.model || null, summary: data.summary || '', at: Date.now() });
+  store.set(MISSION_KEY, { set, source: data.source, model: data.model || null, ai: data.ai || null, summary: data.summary || '', at: Date.now() });
   store.set('rg_mission_log', [...recentMissions, ...set.map((m) => m.id)].slice(-6));
   missionsLoading = false;
   renderMissionBadge();
@@ -749,7 +753,7 @@ function renderMissions() {
       <span class="mr">+${t?.reward || 25} ₹</span></li>`;
   }).join('');
   const who = M.source === 'ai' || M.source === 'claude' ? `Set by ${M.ai || M.model || 'AI'} from your last runs` : 'Set by the game\u2019s rules (AI offline) from your last runs';
-  $('missionFoot').textContent = `${who}${M.summary ? ` · ${M.summary}` : ''}. Solo stages only. New missions when all three are done.`;
+  $('missionFoot').textContent = `${who}${M.summary ? ` · ${M.summary.replace(/[.\s]+$/, '')}` : ''}. Solo stages only. New missions when all three are done.`;
 }
 
 function renderIntroMissions(stage) {
@@ -1010,9 +1014,8 @@ function drawTutorial() {
   ctx.translate(shakeX, 0);
   // step counter and skip
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#100e14dd'; roundRect(W / 2 - 110, 56, 220, 30, 15); ctx.fill();
-  ctx.fillStyle = '#f6eedf'; ctx.font = `700 14px ${FONT}`;
-  ctx.fillText(`Tutorial ${T.n + 1} of ${TUT_ORDER.length}   ·   ${touch ? 'Skip ✕' : 'Esc to skip'}`, W / 2, 71);
+  ctx.font = `700 15px ${FONT}`;
+  edgeText(`Tutorial ${T.n + 1} of ${TUT_ORDER.length}   ·   ${touch ? 'Skip ✕' : 'Esc to skip'}`, W / 2, 71, '#f6eedf');
   if (touch && G.ctrl === 'swipe') {
     // a finger sliding the way to swipe, with a fading trail; the flip step is a tap
     const dir = st.need === 'slide' ? [0, 1] : st.need === 'dash' ? [1, 0] : [0, -1], tap = a.step === 'flip';
@@ -1654,8 +1657,7 @@ function drawLane(r, top, height, cropTop = 0) {
     drawRig(ctx, o.rig, camX, { outfit: o.outfit, color: o.color, bag: true, scarf: o.color, time: G.time });
     ctx.font = `700 13px ${FONT}`; ctx.textAlign = 'center';
     const tw = ctx.measureText(o.name).width + 14, ty = o.y - (o.slideT > 0 ? 54 : 86);
-    ctx.fillStyle = '#100e14c0'; roundRect(ox - tw / 2, ty - 14, tw, 19, 9.5); ctx.fill();
-    ctx.fillStyle = o.color; ctx.fillText(o.name, ox, ty);
+    edgeText(o.name, ox, ty, o.color);
   }
   // hunter
   if (F) {
@@ -1748,8 +1750,7 @@ function drawLane3D(r, top, height, cropTop = 0) {
     if (sz > 1 || sx < -60 || sx > W + 60) continue;
     ctx.font = `700 13px ${FONT}`; ctx.textAlign = 'center';
     const tw = ctx.measureText(o.name).width + 14;
-    ctx.fillStyle = '#100e14c0'; roundRect(sx - tw / 2, sy - 14, tw, 19, 9.5); ctx.fill();
-    ctx.fillStyle = o.color; ctx.fillText(o.name, sx, sy);
+    edgeText(o.name, sx, sy, o.color);
   }
   // dash afterimages
   for (const t of r.trail) { ctx.globalAlpha = t.life * 1.2; at(t.x, t.y); drawJoints(ctx, t.L, t.x, t.y, 1, { color: '#8be9ff' }); }
@@ -2032,6 +2033,12 @@ function endFinale() {
   finishSolo(true);
 }
 
+// Text with a dark edge, readable over the scene without a box behind it.
+function edgeText(text, x, y, fill, maxW, width = 4) {
+  ctx.lineJoin = 'round'; ctx.lineWidth = width; ctx.strokeStyle = '#140f22';
+  if (maxW) { ctx.strokeText(text, x, y, maxW); ctx.fillStyle = fill; ctx.fillText(text, x, y, maxW); }
+  else { ctx.strokeText(text, x, y); ctx.fillStyle = fill; ctx.fillText(text, x, y); }
+}
 function roundRect(x, y, w, h, rad) {
   ctx.beginPath();
   ctx.moveTo(x + rad, y); ctx.arcTo(x + w, y, x + w, y + h, rad); ctx.arcTo(x + w, y + h, x, y + h, rad);
@@ -2131,11 +2138,9 @@ function drawHUD() {
   // AI status chip (bottom left): who is steering the Hunter, and how hard
   ctx.font = `12px ${GAMEFONT}`; ctx.textAlign = 'left';
   const txt = `${aiLive() ? G.aiSource.toUpperCase() : 'OFFLINE AI'} · HUNTER LV ${G.strategy.hunterSpeed}`;
-  const tw = ctx.measureText(txt).width + 30;
-  ctx.fillStyle = 'rgba(20,15,34,0.7)'; roundRect(12, H - 34, tw, 22, 11); ctx.fill();
   ctx.fillStyle = aiLive() ? COLORS.p1 : COLORS.sodium;
-  ctx.beginPath(); ctx.arc(24, H - 23, 4, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#f6eedf'; ctx.fillText(txt, 33, H - 19);
+  ctx.beginPath(); ctx.arc(24, H - 23, 4.5, 0, Math.PI * 2); ctx.lineWidth = 3; ctx.strokeStyle = '#140f22'; ctx.stroke(); ctx.fill();
+  edgeText(txt, 34, H - 19, '#f6eedf');
   // control hints for the first seconds (phones; keyboards learn from the tutorial)
   if (G.levelTime < 6 && G.mode !== 'duo' && !G.tut && G.inputMode === 'touch' && G.ctrl === 'swipe') {
     ctx.globalAlpha = clamp(6 - G.levelTime, 0, 1);
@@ -2143,9 +2148,8 @@ function drawHUD() {
     const chips = [['↑', 'JUMP'], ['↓', 'SLIDE'], ['→', 'DASH']], cw = 96;
     chips.forEach(([g, l], k) => {
       const x = W / 2 + (k - 1) * (cw + 10);
-      ctx.fillStyle = 'rgba(20,15,34,0.78)'; roundRect(x - cw / 2, H - 92, cw, 34, 17); ctx.fill();
-      ctx.fillStyle = COLORS.sodium; ctx.font = `20px ${GAMEFONT}`; ctx.fillText(g, x - 26, H - 74);
-      ctx.fillStyle = '#fff'; ctx.font = `15px ${GAMEFONT}`; ctx.fillText(l, x + 10, H - 74);
+      ctx.font = `22px ${GAMEFONT}`; edgeText(g, x - 26, H - 74, COLORS.sodium);
+      ctx.font = `17px ${GAMEFONT}`; edgeText(l, x + 10, H - 74, '#fff');
     });
     ctx.textBaseline = 'alphabetic'; ctx.globalAlpha = 1;
   }
@@ -2177,8 +2181,7 @@ function drawRaceHUD(r, HUD_R) {
     ctx.font = `700 13px ${FONT}`;
     const tw = ctx.measureText(label).width + 20, y = 126 + row++ * 26;
     const x0 = ahead ? W - HUD_R - tw : 12;
-    ctx.fillStyle = '#100e14cc'; roundRect(x0, y - 15, tw, 22, 11); ctx.fill();
-    ctx.fillStyle = o.color; ctx.textAlign = 'left'; ctx.fillText(label, x0 + 10, y);
+    ctx.textAlign = 'left'; edgeText(label, x0 + 10, y, o.color);
   }
 }
 
@@ -2220,11 +2223,9 @@ function drawTip() {
   ctx.save();
   ctx.globalAlpha = clamp(b.t, 0, 1); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = `600 15px ${FONT}`;
-  const tw = Math.min(W - 300, ctx.measureText(b.text).width) + 72, y = H - 28;
-  ctx.fillStyle = 'rgba(20,15,34,0.82)'; roundRect(W / 2 - tw / 2, y - 15, tw, 30, 15); ctx.fill();
-  ctx.fillStyle = COLORS.cash; roundRect(W / 2 - tw / 2 + 5, y - 10, 34, 20, 10); ctx.fill();
-  ctx.fillStyle = COLORS.ink; ctx.font = `12px ${GAMEFONT}`; ctx.fillText('TIP', W / 2 - tw / 2 + 22, y + 1);
-  ctx.fillStyle = '#dfffee'; ctx.font = `600 15px ${FONT}`; ctx.fillText(b.text, W / 2 + 18, y + 1, W - 340);
+  const tw = Math.min(W - 300, ctx.measureText(b.text).width) + 46, y = H - 28;
+  ctx.font = `15px ${GAMEFONT}`; edgeText('TIP', W / 2 - tw / 2 + 16, y + 1, COLORS.cash);
+  ctx.font = `600 16px ${FONT}`; edgeText(b.text, W / 2 + 18, y + 1, '#dfffee', W - 340);
   ctx.restore();
 }
 
@@ -2246,15 +2247,12 @@ function drawToast() {
   const y = G.mode !== 'duo' ? 92 : H / 2;
   const label = radio ? msg : msg.toUpperCase();
   ctx.font = radio ? `italic 600 16px ${FONT}` : `18px ${GAMEFONT}`;
-  const tagW = radio ? 70 : 0, tw = Math.min(W - 140, ctx.measureText(label).width) + 34 + tagW;
-  ctx.fillStyle = 'rgba(20,15,34,0.86)'; roundRect(W / 2 - tw / 2, y - 18, tw, 36, 18); ctx.fill();
-  ctx.strokeStyle = radio ? 'rgba(255,59,92,0.7)' : 'rgba(255,255,255,0.18)'; ctx.lineWidth = 2; roundRect(W / 2 - tw / 2, y - 18, tw, 36, 18); ctx.stroke();
+  const tagW = radio ? 70 : 0, tw = Math.min(W - 140, ctx.measureText(label).width) + 10 + tagW;
   if (radio) {
-    const x0 = W / 2 - tw / 2 + 6;
-    ctx.fillStyle = COLORS.hunter; roundRect(x0, y - 12, 58, 24, 12); ctx.fill();
-    ctx.fillStyle = '#fff'; ctx.font = `13px ${GAMEFONT}`; ctx.fillText('HUNTER', x0 + 29, y + 1);
-    ctx.font = `italic 600 16px ${FONT}`; ctx.fillText(label, W / 2 + tagW / 2, y + 1, W - 180);
-  } else { ctx.fillStyle = '#fff'; ctx.fillText(label, W / 2, y + 1, W - 160); }
+    const x0 = W / 2 - tw / 2;
+    ctx.font = `15px ${GAMEFONT}`; edgeText('HUNTER', x0 + 30, y + 1, '#ff5470');
+    ctx.font = `italic 600 18px ${FONT}`; edgeText(label, W / 2 + tagW / 2, y + 1, '#fff', W - 180);
+  } else { edgeText(label, W / 2, y + 1, '#fff', W - 160, 5); }
   ctx.restore();
 }
 

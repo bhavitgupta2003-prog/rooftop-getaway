@@ -864,3 +864,84 @@ h3 { color: var(--muted); font-size: 14px; margin-top: 18px; }
   #howtoSheet .gm-btns { margin-top: 8px; }
 }
 @media (max-width: 640px) { #howtoSheet .gm-gestures { grid-template-columns: repeat(3, 1fr); } }
+
+/* =====================================================================
+   No boxes: words and icons sit straight on the (blurred) game.
+   Kept on purpose: the yellow main button on each screen, on/off switches, the room-code field.
+   ===================================================================== */
+:root { --lift: 0 2px 0 var(--edge), 0 2px 12px rgba(0,0,0,.75); }
+
+/* home: top bar */
+.gm-profile, .gm-pill { background: none; border: 0; box-shadow: none; padding-left: 0; text-shadow: var(--lift); }
+.gm-pill .cup { background: none; }
+.gm-round, .icon-btn { background: none; box-shadow: none; filter: drop-shadow(0 2px 0 var(--edge)) drop-shadow(0 2px 8px rgba(0,0,0,.7)); }
+.gm-round svg, .icon-btn svg { width: 26px; height: 26px; }
+.gm-round:active, .icon-btn:active { transform: scale(.9); box-shadow: none; }
+.gm-close { background: none; box-shadow: none; font-size: 22px; color: #fff; }
+.gm-radio { background: none; border: 0; box-shadow: none; text-shadow: var(--lift); }
+.gm-radio-tag { background: none; padding: 0; color: var(--alarm); }
+
+/* home: mode tiles become icon + label */
+.gm-tile { background: none; box-shadow: none; width: auto; min-width: 64px; height: auto; padding: 4px 6px; filter: drop-shadow(0 2px 0 var(--edge)) drop-shadow(0 2px 10px rgba(0,0,0,.6)); }
+.gm-tile svg { width: 40px; height: 40px; }
+.gm-tile span { font-size: 15px; }
+.gm-tile:hover span, .gm-tile:focus-visible span { color: #ffd24a; }
+.gm-tile:active { transform: translateY(2px); box-shadow: none; }
+.gm-modes { gap: 18px; }
+
+/* sheets: no panel, just the content over a darker blur */
+.overlay.gm-sheet, #mpSheet { background: rgba(8,7,12,.74); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.gm-panel, #mpSheet .card { background: none; border: 0; box-shadow: none; }
+.gm-head h2, #mpSheet h2 { font-size: 36px; }
+
+/* secondary buttons become words; the yellow main button keeps its shape */
+.btn.gm-btn:not(.go), #resultButtons .btn.gm-btn:not(.go), #mpSheet .card .row .btn:not(.go), #mpSheet .card .mp-split .btn:not(.go), #mpSheet .card section .btn:not(.go) {
+  background: none; box-shadow: none; min-width: 0; padding: 0 10px; color: #fff; text-shadow: var(--lift);
+}
+.btn.gm-btn:not(.go):hover, #mpSheet .card .btn:not(.go):hover { color: #ffd24a; }
+
+/* stage picker: picture + name, no card */
+.gm-stage-row .lvl, .gm-stage-row .lvl[aria-checked="true"], .gm-stage-row .lvl:disabled, .gm-stage-row .lvl:not(:disabled):hover {
+  background: none; border: 0; box-shadow: none; overflow: visible; padding: 0;
+}
+.gm-stage-row .lvl .sky { border-radius: 14px; overflow: hidden; box-shadow: 0 6px 20px rgba(0,0,0,.5); transition: transform .15s; }
+.gm-stage-row .lvl:not(:disabled):hover .sky { transform: scale(1.04); }
+.gm-stage-row .lvl b { text-shadow: var(--lift); }
+.gm-stage-row .lvl .gm-num { top: -8px; left: -6px; }
+.gm-stage-row .lvl:not(:disabled)::after { background: none; box-shadow: none; padding: 0; color: #ffd24a; font: 400 18px var(--game); text-shadow: var(--lift); border: 0; }
+.gm-stage-row .lvl:not(:disabled):active { transform: translateY(2px); box-shadow: none; }
+
+/* missions: plain rows */
+.gm-mlist { gap: 14px; }
+.gm-mlist li, .gm-mlist li.done { background: none; padding: 0; border-radius: 0; }
+.gm-mlist .mr { background: none; box-shadow: none; padding: 0; color: #7ff0b5; text-shadow: var(--lift); font-size: 18px; }
+.gm-mdone div { background: none; border: 0; padding: 2px 0; }
+.intro-missions li { background: none; border: 0; padding: 0; font-size: 16px; text-shadow: var(--lift); }
+
+/* settings: plain rows with switches */
+.gm-switch, .gm-seg-row { background: none; padding-left: 0; padding-right: 0; }
+.gm-seg { background: none; padding: 0; gap: 4px; }
+.gm-seg button { border-radius: 0; border-bottom: 3px solid transparent; padding: 4px 8px; }
+.gm-seg button[aria-checked="true"] { background: none; color: #ffd24a; border-bottom-color: #ffd24a; }
+
+/* race a bot / friends */
+#mpSheet .card .mp-choice, #mpSheet .card .mp-choice[aria-checked="true"] { background: none; box-shadow: none; padding: 4px 2px; border-radius: 0; border-bottom: 3px solid transparent; }
+#mpSheet .card .mp-choice[aria-checked="true"] { border-bottom-color: #ffd24a; }
+#mpSheet .card .mp-choice[aria-checked="true"] b { color: #ffd24a; }
+#mpSheet .mp-players li, #mpSheet .standings li { background: none; padding: 4px 0 4px 12px; }
+#mpSheet .mp-split section + section { border-left-color: rgba(255,255,255,.12); }
+.mp-chip, .mp-chip[aria-checked="true"] { background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; }
+.mp-chip[aria-checked="true"] { border-bottom-color: #ffd24a; }
+#mpSheet input { background: rgba(255,255,255,.08); border: 0; border-bottom: 2px solid rgba(255,255,255,.4); border-radius: 8px 8px 0 0; }
+
+/* results */
+.gm-rewards .gm-pill { padding: 0 6px; }
+#result .newbest { background: none; padding: 0; color: #ff8095; text-shadow: var(--lift); }
+
+@media (max-height: 430px) {
+  .gm-tile svg { width: 32px; height: 32px; }
+  .gm-tile span { font-size: 13px; }
+  .gm-modes { gap: 12px; }
+  .gm-head h2, #mpSheet h2 { font-size: 26px; }
+  .gm-mlist { gap: 8px; }
+}

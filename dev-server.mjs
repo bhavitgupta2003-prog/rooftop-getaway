@@ -1,5 +1,5 @@
 // Local dev server: serves the game and runs /api/* the same way Vercel does.
-// Usage: npm run dev   (put ANTHROPIC_API_KEY in .env.local to turn on Claude)
+// Usage: npm run dev   (put ANTHROPIC_API_KEY in .env.local to turn on the AI: OpenRouter key -> Gemini, Anthropic key -> Claude)
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -53,5 +53,5 @@ http.createServer(async (req, res) => {
   }
 }).listen(port, () => {
   console.log(`Rooftop Getaway running on http://localhost:${port}`);
-  console.log(process.env.ANTHROPIC_API_KEY ? 'Hunter brain: Claude' : 'Hunter brain: offline (set ANTHROPIC_API_KEY in .env.local for Claude)');
+  console.log(process.env.ANTHROPIC_API_KEY ? `Hunter brain: ${process.env.ANTHROPIC_API_KEY.trim().startsWith('sk-or-') ? 'Gemini via OpenRouter' : 'Claude'}` : 'Hunter brain: offline (set ANTHROPIC_API_KEY in .env.local)');
 });

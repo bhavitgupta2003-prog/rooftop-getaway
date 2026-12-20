@@ -8,11 +8,11 @@ A mobile rooftop-escape runner. You stole the loot; **the Hunter** chases you ac
 npm run dev
 ```
 
-Open http://localhost:3000. Without an API key the Hunter uses its **rule-based fallback** (same data, simple rules). To switch on Claude, copy `.env.example` to `.env.local` and add `ANTHROPIC_API_KEY`.
+Open http://localhost:3000. Without an API key the Hunter uses its **rule-based fallback** (same data, simple rules). To switch on the AI, copy `.env.example` to `.env.local` and add the key as `ANTHROPIC_API_KEY`: an OpenRouter key (`sk-or-…`, the course key) runs **Gemini 3.5 Flash Lite** through OpenRouter; an Anthropic key (`sk-ant-…`) runs **Claude Haiku 5.5**. See `shared/ai-connection.js`.
 
 ## Deploy to Vercel
 
-Import the folder as a project (Framework preset: **Other**), add `ANTHROPIC_API_KEY` under Settings → Environment Variables, and deploy. `api/hunter.js` becomes a serverless function automatically.
+Import the folder as a project (Framework preset: **Other**), add `ANTHROPIC_API_KEY` (the OpenRouter or Anthropic key) under Settings → Environment Variables, and deploy. `api/hunter.js` becomes a serverless function automatically.
 
 ## How it plays
 
@@ -22,7 +22,7 @@ Import the folder as a project (Framework preset: **Other**), add `ANTHROPIC_API
 | Objective | Reach the escape helicopter |
 | Player mode | Human vs AI: you are the thief, the AI controls the Hunter. Multiplayer: race a bot (Rookie, Pro or Legend), split screen for two on one device, or an online room for up to 4 friends |
 | Online rooms | One player creates a room and shares the 4-letter code or invite link (`?room=CODE`). Browsers connect directly over WebRTC (PeerJS, vendored in `vendor/`, MIT licence), so no game server is needed on Vercel; PeerJS's free public broker only introduces the players and its relays carry the race when two phones cannot connect directly. The host's game builds the course with the AI Hunter and sends each section to the others, so everyone runs the same rooftops; each phone sends its runner's position 15 times a second (`src/net.js`) |
-| Missions | Three personal missions at a time, set by the AI from your weak spots (`api/missions.js`). The game keeps a small profile of your last solo runs in the browser; the endpoint turns it into weakness tags, retrieves matching mission templates (RAG data set 3: `shared/missions.js`), and Claude picks three, sets each target and stage, and writes a one-line reason with your numbers. Every field is validated; without a key, or if Claude fails or takes over 5 s, the same rules pick them. Missions are checked at the end of each solo run and pay cash; a new set comes once all three are done |
+| Missions | Three personal missions at a time, set by the AI from your weak spots (`api/missions.js`). The game keeps a small profile of your last solo runs in the browser; the endpoint turns it into weakness tags, retrieves matching mission templates (RAG data set 3: `shared/missions.js`), and the AI model picks three, sets each target and stage, and writes a one-line reason with your numbers. Every field is validated; without a key, or if the AI fails or takes over 5 s, the same rules pick them. Missions are checked at the end of each solo run and pay cash; a new set comes once all three are done |
 | Levels | Three different worlds: Old City Bazaar (sunset, domes, laundry, kites) → Glass Tower District (night, glass skyscrapers, helipads, traffic below) → Storm Harbour (rain, stacked shipping containers over the sea, cranes, lighthouse). Each is faster with more sections and a faster Hunter |
 | Lives | 3; falling or getting grabbed costs one, you restart from the last checkpoint |
 | Scoring | 1 per metre + 50 per cash bag + 500 for escaping + 100 per life left + time bonus |
@@ -50,7 +50,7 @@ Follows the submitted component map:
 5    Identify weakest skill + mistake tags (api/hunter.js)
 6    RAG: tag match against 10 rooftop sections (shared/library.js) and 15 tips (shared/tips.js)
 7    Build the prompt: stats + matches + rules
-8    Claude Haiku 5.5 returns JSON: sectionId, hunterSpeed, focusSkill, taunt, tipId, tip
+8    The AI model (Gemini 3.5 Flash Lite via OpenRouter; Claude Haiku 5.5 with an Anthropic key) returns JSON: sectionId, hunterSpeed, focusSkill, taunt, tipId, tip
 9    Validator checks JSON, section ID, speed band, text length and wording
 9a   Rule-based fallback if the reply is invalid or slower than 4 seconds
 10   Human review gate: only sections and tips marked `approved: true` can ever be picked

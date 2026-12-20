@@ -757,3 +757,6 @@ h3 { color: var(--muted); font-size: 14px; margin-top: 18px; }
 #mpSheet .card h3 { font: 400 18px var(--game); text-transform: uppercase; color: #ffd24a; }
 /* home radio line: no typing cursor, just the words */
 .gm-radio #tickerText::after { content: none; }
+/* the stage intro is just the stage and the Run button: no Hunter quote */
+#intro .radio { display: none; }
+#intro .level-name { margin-bottom: 22px; }

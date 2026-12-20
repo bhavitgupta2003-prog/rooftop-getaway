@@ -1,5 +1,5 @@
 // Rooftop Getaway — game engine (plain canvas, no libraries).
-import { Sfx, Music, Voice, Ambience, settings, setSetting, unlock } from './audio.js';
+import { Sfx, Music, Voice, Ambience, Heli, settings, setSetting, unlock } from './audio.js';
 import { POSES } from './figure.js';
 import { Rig, drawRig, drawJoints, cloneL, handWorld } from './rig.js';
 import { THEMES, worldOf, obstacleActive, smashLook, drawSky, drawGaps, drawBuildingDepth, drawBuilding, drawObstacle, drawLoot, drawHelicopter, drawWeather, drawForeground, drawVignette, atmosphere, timeOfDay, drawLightGrade } from './world.js';
@@ -310,7 +310,6 @@ async function requestChunk() {
   });
   G.brain = G.brain.slice(0, 8);
   if (G.screen === 'play') {
-    showToast(`📻 ${G.lastTaunt}`, 4.5);
     Voice.say(G.lastTaunt, 'hunter');
     if (G.lastTip && G.lastTip !== G.spokenTip) { G.spokenTip = G.lastTip; Voice.say(G.lastTip, 'driver'); }
     if (G.lastTip) G.tipBanner = { text: G.lastTip, t: 7 };
@@ -419,6 +418,7 @@ function startGame(mode, levelIdx) {
 }
 
 function startLevel(i) {
+  Heli.stop(0.2);
   const lvl = LEVELS[i];
   G.levelIdx = i;
   G.token++;
@@ -460,10 +460,10 @@ function startLevel(i) {
   $('introTip').textContent = '';
   $('introSource').textContent = 'thinking';
   $('introSource').className = 'badge';
-  btn.disabled = true;
+  btn.disabled = true; btn.textContent = 'Get ready…';
   show('intro');
   const token = G.token;
-  const enable = () => { if (token === G.token) btn.disabled = false; };
+  const enable = () => { if (token === G.token) { btn.disabled = false; btn.textContent = 'Run'; } };
   setTimeout(enable, 4000);
   requestChunk().then(() => {
     if (token !== G.token) return;
@@ -673,6 +673,7 @@ function finishDuo(winner) {
 }
 
 function toMenu(keepRoom = false) {
+  Heli.stop(0.4);
   if (!keepRoom) leaveRoom();
   G.spectate = false;
   G.token++;
@@ -1752,7 +1753,7 @@ function startFinale(r) {
   $('pauseBtn').classList.add('hidden');
   G.toast = null; G.tipBanner = null;
   Music.duck(true); Voice.stop();
-  play('brake'); play('chopper', 6);
+  play('brake'); if (!G.demo && !G.quiet) Heli.start();
 }
 
 function fire(F) {
@@ -1796,7 +1797,7 @@ function updateFinale(dt) {
   } else if (F.phase === 'run') {
     rs = { mode: 'run' };
     r.x += 280 * dt; r.phase += (280 * dt) / 30;
-    if (r.x >= G.course.escapeX + 78) { F.phase = 'climb'; F.climbT = T; play('climb'); }
+    if (r.x >= G.course.escapeX + 78) { F.phase = 'climb'; F.climbT = T; play('climb'); Heli.lift(); }
   } else { // climb the ladder and lift off
     rs = { mode: 'zip', cableDy: -ZIP_HANG };
     const k = T - F.climbT;
@@ -1906,6 +1907,7 @@ function endFinale() {
   if (!F || F.done) return;
   F.done = true;
   G.slow = 1;
+  Heli.stop(2);
   Music.duck(false);
   finishSolo(true);
 }
@@ -2404,6 +2406,7 @@ const TICKER = [
 ];
 (function ticker() {
   const el = $('tickerText');
+  if (!el) return; // the home screen no longer shows the Hunter's lines
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   // one whole line at a time, swapped with a quick fade (no typing effect)
   let line = 0;
@@ -2605,7 +2608,7 @@ function onNet(msg, from) {
       if (host || msg.rid !== G.net?.rid) return;
       G.strategy = msg.strategy; G.aiSource = msg.src; G.lastTaunt = msg.taunt; G.lastTip = msg.tip;
       if (G.screen === 'intro') $('introTaunt').textContent = `“${msg.taunt}”`;
-      if (G.screen === 'play' && !G.spectate) { showToast(`📻 ${msg.taunt}`, 4); if (msg.tip) G.tipBanner = { text: msg.tip, t: 6 }; }
+      if (G.screen === 'play' && !G.spectate) { if (msg.tip) G.tipBanner = { text: msg.tip, t: 6 }; }
       return;
     case 'go':
       if (!host && msg.rid === G.net?.rid && G.screen === 'intro') beginPlay();

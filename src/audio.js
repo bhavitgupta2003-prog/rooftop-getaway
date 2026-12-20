@@ -181,7 +181,6 @@ export const Sfx = {
   splash() { if (!ready()) return; const t = now(); noise(t, 0.3, 0.12, { type: 'bandpass', f0: 2600, f1: 900, q: 0.8 }); },
   impact() { if (!ready()) return; const t = now(); osc('sine', 180, 36, t, 0.5, 0.3); noise(t, 0.5, 0.2, { type: 'lowpass', f0: 1800, f1: 150 }); },
   shell() { if (!ready()) return; const t = now() + 0.35; [3300, 2900, 3150].forEach((f, i) => osc('triangle', f, f * 0.98, t + i * 0.17, 0.09, 0.03 / (i + 1))); },
-  chopper(dur = 2.5) { if (!ready()) return; const t = now(); for (let i = 0; i * 0.085 < dur; i++) noise(t + i * 0.085, 0.07, 0.09 * Math.min(1, (i + 2) / 8), { type: 'lowpass', f0: 260 }); },
   thunder() { if (!ready()) return; const t = now(); noise(t, 2.4, 0.22, { type: 'lowpass', f0: 520, f1: 70, attack: 0.03 }); osc('sine', 60, 30, t, 2, 0.1); },
   comboUp(m = 2) { if (!ready()) return; const t = now(); const base = 440 * Math.pow(2, (m - 2) / 6); [0, 7, 12].forEach((st, i) => osc('triangle', base * Math.pow(2, st / 12), base * Math.pow(2, st / 12), t + i * 0.05, 0.15, 0.07, sfxBus, { toEcho: 0.4 })); },
   zip() { if (!ready()) return; const t = now(); noise(t, 0.9, 0.1, { type: 'bandpass', f0: 4200, f1: 1800, q: 3 }); osc('sawtooth', 1400, 900, t, 0.8, 0.015, sfxBus, { filter: { type: 'lowpass', freq: 3000 } }); },
@@ -204,6 +203,57 @@ export const Sfx = {
     osc('triangle', 1568, 1568, t + 0.66, 0.35, 0.07, sfxBus, { toEcho: 0.5 });
   },
   lose() { if (!ready()) return; const t = now(); [392, 370, 349, 262].forEach((f, i) => osc('triangle', f, f * (i === 3 ? 0.8 : 1), t + i * 0.22, 0.3, 0.08)); },
+};
+
+// ---------------------------------------------------------------- helicopter
+// A real-sounding chopper instead of a burst of noise: rotor blade slaps scheduled ahead of time
+// (two blades, one slap louder than the other, ~11 a second), each a low "whomp" with a little
+// air crack on top, over a turbine whine, a tail-rotor buzz and the wind of the downwash.
+// start() when it comes into view, lift() as it takes off, stop() fades it away.
+export const Heli = {
+  cur: null,
+  start() {
+    if (!ready() || this.cur) return;
+    const t = ac.currentTime, bus = ac.createGain();
+    bus.gain.setValueAtTime(0.0001, t); bus.gain.exponentialRampToValueAtTime(0.75, t + 1.4); bus.connect(sfxBus);
+    const h = { bus, rate: 10.8, nextT: t + 0.05, blade: 0, loops: [] };
+    const tone = (type, f, vol, lp) => {
+      const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f; g.gain.value = vol;
+      let n = o; if (lp) { const fl = ac.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = lp; o.connect(fl); n = fl; }
+      n.connect(g).connect(bus); o.start(t); h.loops.push(o); return o;
+    };
+    h.whine = [tone('sine', 1960, 0.0045), tone('sine', 2940, 0.0025)];          // the turbine
+    const tail = tone('sawtooth', 46, 0.018, 320);                                  // tail rotor buzz
+    const wob = ac.createOscillator(), wg = ac.createGain(); wob.frequency.value = 0.7; wg.gain.value = 3;
+    wob.connect(wg).connect(tail.frequency); wob.start(t); h.loops.push(wob);
+    if (!noiseBuf) noise(t, 0.01, 0.0001, {}); // makes the shared noise buffer
+    const wash = ac.createBufferSource(), wf = ac.createBiquadFilter(), wgn = ac.createGain();
+    wash.buffer = noiseBuf; wash.loop = true; wf.type = 'lowpass'; wf.frequency.value = 520; wgn.gain.value = 0.06;
+    wash.connect(wf).connect(wgn).connect(bus); wash.start(t); h.loops.push(wash);
+    h.timer = setInterval(() => {
+      while (h.nextT < ac.currentTime + 0.12) {
+        const at = h.nextT, strong = h.blade++ % 2 === 0, v = strong ? 1 : 0.6;
+        noise(at, 0.09, 0.17 * v, { type: 'lowpass', f0: 300, f1: 90, out: bus, attack: 0.005 });
+        osc('sine', 74, 44, at, 0.1, 0.24 * v, bus, { attack: 0.004 });
+        if (strong) noise(at + 0.005, 0.03, 0.03, { type: 'bandpass', f0: 1600, q: 1.3, out: bus, attack: 0.002 });
+        h.nextT += 1 / h.rate;
+      }
+    }, 25);
+    this.cur = h;
+  },
+  lift() { // full power: faster, louder, the whine climbs
+    const h = this.cur; if (!h) return;
+    const t = ac.currentTime; h.rate = 12;
+    h.bus.gain.setTargetAtTime(1, t, 0.25);
+    h.whine.forEach((o) => o.frequency.setTargetAtTime(o.frequency.value * 1.12, t, 0.6));
+  },
+  stop(fade = 1.5) {
+    const h = this.cur; if (!h) return;
+    this.cur = null;
+    const t = ac.currentTime;
+    h.bus.gain.cancelScheduledValues(t); h.bus.gain.setTargetAtTime(0.0001, t, Math.max(0.02, fade / 4));
+    setTimeout(() => { clearInterval(h.timer); h.loops.forEach((o) => { try { o.stop(); } catch { /* already stopped */ } }); h.bus.disconnect(); }, fade * 1000 + 300);
+  },
 };
 
 // ---------------------------------------------------------------- music

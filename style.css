@@ -767,3 +767,45 @@ h3 { color: var(--muted); font-size: 14px; margin-top: 18px; }
 /* stage intro: Back beside Run */
 .intro-btns { justify-content: flex-start; margin-top: 0; }
 #intro .btn.gm-btn { font-family: var(--game); font-weight: 400; }
+
+/* ---------- missions */
+.gm-tile { position: relative; }
+.gm-badge { position: absolute; top: -6px; right: -6px; min-width: 24px; padding: 2px 6px; border-radius: 999px; background: #39d98a; color: #06301b; font: 400 12px var(--game); font-style: normal; box-shadow: 0 2px 0 var(--edge); }
+.gm-badge.new { background: var(--alarm); color: #fff; animation: gm-pulse 1.2s ease-in-out infinite; }
+.gm-panel.gm-missions { width: min(600px, 100%); }
+.gm-mlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.gm-mlist li { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 14px; background: rgba(0,0,0,.25); }
+.gm-mlist .mi { font-size: 22px; text-align: center; }
+.gm-mlist .mt { display: grid; gap: 2px; min-width: 0; }
+.gm-mlist .mt b { font: 400 16px var(--game); color: #fff; line-height: 1.15; }
+.gm-mlist .mt small { font: 600 12.5px var(--ui); color: var(--soft); }
+.gm-mlist .bar { display: block; height: 6px; margin-top: 3px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; }
+.gm-mlist .bar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #ffd24a, #ffa726); }
+.gm-mlist .mt em { font: 600 11.5px var(--ui); font-style: normal; color: var(--muted); }
+.gm-mlist .mr { padding: 4px 10px; border-radius: 999px; background: linear-gradient(#7ff0b5, #2fb978); color: #06301b; font: 400 15px var(--game); box-shadow: 0 2px 0 rgba(0,0,0,.3); }
+.gm-mlist li.done { background: rgba(57,217,138,.16); }
+.gm-mlist li.done .mi { color: #39d98a; font-family: var(--game); }
+.gm-mlist li.done .bar i { background: #39d98a; }
+.gm-mdone { display: grid; gap: 6px; margin: 10px auto 0; max-width: 460px; }
+.gm-mdone div { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 12px; background: rgba(57,217,138,.18); border: 2px solid rgba(57,217,138,.5); text-align: left; animation: gm-pop .4s .9s cubic-bezier(.2,1.5,.4,1) both; }
+.gm-mdone .tick { color: #39d98a; font: 400 18px var(--game); }
+.gm-mdone .t { flex: 1; font: 600 14px var(--ui); color: #fff; }
+.gm-mdone b { font: 400 15px var(--game); color: #7ff0b5; white-space: nowrap; }
+.gm-mdone p { margin: 0; font: 600 12.5px var(--ui); color: var(--soft); }
+.intro-missions { list-style: none; margin: -8px 0 18px; padding: 0; display: grid; gap: 6px; }
+.intro-missions li { justify-self: start; padding: 4px 12px; border-radius: 999px; background: rgba(20,15,34,.75); border: 2px solid rgba(255,210,74,.4); font: 600 14px var(--ui); color: #fff; }
+@media (max-height: 430px) {
+  .gm-mlist li { padding: 6px 10px; }
+  .gm-mlist .mt b { font-size: 14.5px; }
+  .gm-mdone { margin-top: 6px; gap: 4px; }
+  .gm-mdone div { padding: 4px 10px; }
+  .intro-missions li { font-size: 12.5px; padding: 3px 10px; }
+}
+@media (orientation: portrait) and (max-width: 700px) { .gm-modes { gap: 8px; } .gm-tile { width: 70px; } }
+.gm-mdone .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-height: 430px) {
+  #result .gm-bigstar i { font-size: 34px; } #result .gm-bigstar:nth-child(2) i { font-size: 42px; }
+  #result .total { font-size: 34px; }
+  #result .gm-rewards { margin-top: 4px; }
+  #result .gm-rewards .gm-pill { height: 28px; }
+}

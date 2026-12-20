@@ -5,6 +5,7 @@ import { Rig, drawRig, drawJoints, cloneL, handWorld } from './rig.js';
 import { THEMES, worldOf, obstacleActive, smashLook, drawSky, drawGaps, drawBuildingDepth, drawBuilding, drawObstacle, drawLoot, drawHelicopter, drawWeather, drawForeground, drawVignette, atmosphere, timeOfDay, drawLightGrade } from './world.js';
 import { retrieveChunks, sectionById } from '../shared/library.js';
 import { retrieveTips, situationsFrom } from '../shared/tips.js';
+import { missionById, missionText, progressOf as missionProgress, ruleMissions } from '../shared/missions.js';
 import { repairChunk, maxGap, PHYS, OBSTACLE_TYPES } from '../shared/validate.js';
 import { Room, cleanCode } from './net.js';
 
@@ -218,7 +219,7 @@ const G = {
 };
 
 function newStats() {
-  return { hits: { crate: 0, barrier: 0, sign: 0, gap: 0 }, recent: { crate: 0, barrier: 0, sign: 0, gap: 0 }, jumps: 0, leadSum: 0, leadN: 0, slides: 0, dashes: 0, brakes: 0, cleanClears: 0, bestStreak: 0, perfects: 0, closeCalls: 0, tricks: 0, rolls: 0, style: 0, zips: 0, heroLeaps: 0, counters: 0, loot: 0, lootMissed: 0, catches: 0 };
+  return { hits: { crate: 0, barrier: 0, sign: 0, gap: 0 }, recent: { crate: 0, barrier: 0, sign: 0, gap: 0 }, jumps: 0, leadSum: 0, leadN: 0, slides: 0, dashes: 0, brakes: 0, cleanClears: 0, bestStreak: 0, perfects: 0, closeCalls: 0, tricks: 0, rolls: 0, style: 0, zips: 0, heroLeaps: 0, counters: 0, loot: 0, lootMissed: 0, catches: 0, falls: 0, smashes: 0, clearedSlide: 0, clearedJump: 0 };
 }
 
 function newRunner(i, color, lives) {
@@ -456,6 +457,7 @@ function startLevel(i) {
   $('introWorld').textContent = lvl.tag;
   document.body.dataset.world = ['bazaar', 'glass', 'harbour'][i] || 'bazaar';
   $('introTaunt').textContent = 'The Hunter is studying how you run…';
+  renderIntroMissions(G.mode === 'solo' ? i + 1 : 0);
   $('introMemory').textContent = '';
   $('introTip').textContent = '';
   $('introSource').textContent = 'thinking';
@@ -631,13 +633,16 @@ function finishSolo(escaped) {
   const got = stars.filter(Boolean).length, saved = store.get('rg_stars', {});
   if (got > (saved[G.levelIdx] || 0)) { saved[G.levelIdx] = got; store.set('rg_stars', saved); }
   store.set('rg_cash', store.get('rg_cash', 0) + r.loot);
+  const doneNow = checkMissions(recordRun(r, escaped));
   $('resultKicker').textContent = `Stage ${G.levelIdx + 1} · ${lvl.name}`;
   $('resultTitle').textContent = escaped ? (last ? 'You got away!' : 'Escaped!') : 'Caught!';
   $('resultBody').innerHTML = `<div class="gm-bigstars">${['Escape', 'No lives lost', '60% cash'].map((l, k) => `<span class="gm-bigstar ${stars[k] ? 'on' : ''}" style="--d:${0.2 + k * 0.32}s"><i>★</i><small>${l}</small></span>`).join('')}</div>
     <div class="total" id="totalScore">0</div>
     ${isBest ? '<p class="newbest">New best!</p>' : `<p class="memory">Best ${Math.max(best, total)}</p>`}
-    <div class="gm-rewards"><span class="gm-pill"><i class="coin">₹</i><b>+${r.loot}</b></span><span class="gm-pill">Style <b>${style}</b></span><span class="gm-pill">Time <b>${G.levelTime.toFixed(0)}s</b></span></div>`;
+    <div class="gm-rewards"><span class="gm-pill"><i class="coin">₹</i><b>+${r.loot}</b></span><span class="gm-pill">Style <b>${style}</b></span><span class="gm-pill">Time <b>${G.levelTime.toFixed(0)}s</b></span></div>
+    ${missionStrip(doneNow)}`;
   countUp($('totalScore'), total);
+  if (doneNow.length) setTimeout(() => play('perfect'), 1300);
   stars.forEach((on, k) => on && setTimeout(() => play('clean', 3 + k), 200 + k * 320));
   Music.play('menu');
   if (!escaped) play('lose');
@@ -649,6 +654,107 @@ function finishSolo(escaped) {
   if (escaped && last) btns.push(['Play again', 'go', () => startGame('solo', 0)]);
   setButtons(btns);
   show('result');
+}
+
+// ---------------------------------------------------------------- missions
+// Three personal missions at a time, set by the Hunter's AI (api/missions.js) from your weak spots.
+// Every solo run is recorded in a small profile in this browser; missions are checked against it
+// at the end of each run, and a new set is asked for once all three are done.
+const MISSION_KEY = 'rg_missions';
+let missionsLoading = false;
+
+function recordRun(r, escaped) {
+  const s = G.stats;
+  const run = {
+    stage: G.levelIdx + 1, escaped, time: Math.round(G.levelTime * 10) / 10, livesLost: Math.max(0, (G.livesAtStart ?? 3) - Math.max(0, r.lives)),
+    falls: s.falls, hits: { ...s.hits }, clearedSlide: s.clearedSlide, clearedJump: s.clearedJump, loot: r.loot,
+    perfects: s.perfects, tricks: s.tricks, comboBest: G.combo.best, smashes: s.smashes, bestStreak: s.bestStreak,
+  };
+  const p = store.get('rg_profile', { runs: 0, escapes: 0, loot: 0, lootMissed: 0, leadSum: 0, leadN: 0, recent: [] });
+  p.runs++; if (escaped) p.escapes++;
+  p.loot += r.loot; p.lootMissed += s.lootMissed; p.leadSum += s.leadSum; p.leadN += s.leadN;
+  p.recent = [...p.recent, run].slice(-5);
+  store.set('rg_profile', p);
+  return run;
+}
+
+function checkMissions(run) {
+  const M = store.get(MISSION_KEY, null);
+  if (!M?.set?.length) return [];
+  const done = [];
+  for (const m of M.set) {
+    if (m.done) continue;
+    const got = missionProgress(m.id, m.n, m.stage, run);
+    m.best = Math.max(m.best || 0, Math.min(got, m.n));
+    if (got >= m.n) { m.done = true; done.push(m); store.set('rg_cash', store.get('rg_cash', 0) + (missionById(m.id)?.reward || 25)); }
+  }
+  store.set(MISSION_KEY, M);
+  return done;
+}
+
+function missionStrip(done) {
+  if (!done.length) return '';
+  const all = store.get(MISSION_KEY, null)?.set?.every((m) => m.done);
+  const cash = done.reduce((a, m) => a + (missionById(m.id)?.reward || 25), 0);
+  // one line, so the buttons stay on screen on short phones
+  const what = done.length === 1 ? missionText(done[0].id, done[0].n, done[0].stage) : `${done.length} missions complete`;
+  return `<div class="gm-mdone"><div><span class="tick">✓</span><span class="t">${what}${all ? ' · all done, new missions on the home screen' : ''}</span><b>+${cash} ₹</b></div></div>`;
+}
+
+// Ask the AI for a new set when there is none, or when all three are done.
+async function loadMissions(force = false) {
+  const M = store.get(MISSION_KEY, null);
+  if (missionsLoading || (!force && M?.set?.length && !M.set.every((m) => m.done))) return;
+  missionsLoading = true;
+  const unlocked = store.get('rg_unlocked', 0), profile = store.get('rg_profile', null);
+  const recentMissions = store.get('rg_mission_log', []);
+  let data = null;
+  try {
+    const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 8000);
+    const res = await fetch('/api/missions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ profile, unlocked, recentMissions }), signal: ctrl.signal });
+    clearTimeout(tm);
+    if (res.ok) data = await res.json();
+  } catch { /* offline: the same rules run in the browser */ }
+  if (!data?.missions?.length) data = { source: 'local', missions: ruleMissions(profile, { unlocked, exclude: recentMissions }), summary: '' };
+  const set = data.missions.slice(0, 3).map((m) => ({ id: m.id, n: m.n, stage: m.stage || null, why: m.why, best: 0, done: false }));
+  store.set(MISSION_KEY, { set, source: data.source, model: data.model || null, summary: data.summary || '', at: Date.now() });
+  store.set('rg_mission_log', [...recentMissions, ...set.map((m) => m.id)].slice(-6));
+  missionsLoading = false;
+  renderMissionBadge();
+  if (!$('missionsSheet').classList.contains('hidden')) renderMissions();
+}
+
+function renderMissionBadge() {
+  const M = store.get(MISSION_KEY, null), b = $('missionBadge');
+  if (!b) return;
+  const n = M?.set?.filter((m) => m.done).length || 0;
+  b.textContent = M?.set?.length ? `${n}/${M.set.length}` : '…';
+  b.classList.toggle('new', !!M?.set?.length && n === 0 && !M.seen);
+}
+
+function renderMissions() {
+  const M = store.get(MISSION_KEY, null);
+  const list = $('missionList');
+  if (!M?.set?.length) { list.innerHTML = '<p class="gm-hint">The Hunter is picking your missions…</p>'; loadMissions(); return; }
+  M.seen = true; store.set(MISSION_KEY, M); renderMissionBadge();
+  list.innerHTML = M.set.map((m) => {
+    const t = missionById(m.id), binary = t?.binary, pct = binary ? (m.done ? 100 : 0) : Math.round(100 * Math.min(1, (m.best || 0) / m.n));
+    return `<li class="${m.done ? 'done' : ''}">
+      <span class="mi">${m.done ? '✓' : '🎯'}</span>
+      <span class="mt"><b>${missionText(m.id, m.n, m.stage)}</b><small>${m.why || ''}</small>
+        <span class="bar"><i style="width:${pct}%"></i></span><em>${m.done ? 'Done' : binary ? 'Not yet' : `Best ${m.best || 0} / ${m.n}`}</em></span>
+      <span class="mr">+${t?.reward || 25} ₹</span></li>`;
+  }).join('');
+  const who = M.source === 'claude' ? `Set by Claude (${M.model || 'AI'}) from your last runs` : 'Set by the game\u2019s rules (AI offline) from your last runs';
+  $('missionFoot').textContent = `${who}${M.summary ? ` · ${M.summary}` : ''}. Solo stages only. New missions when all three are done.`;
+}
+
+function renderIntroMissions(stage) {
+  const el = $('introMissions'); if (!el) return;
+  const M = store.get(MISSION_KEY, null);
+  const open = stage ? (M?.set || []).filter((m) => !m.done && (!m.stage || m.stage === stage)) : [];
+  el.innerHTML = open.map((m) => `<li>🎯 ${missionText(m.id, m.n, m.stage)}</li>`).join('');
+  el.hidden = !open.length;
 }
 
 function courseLoot() {
@@ -709,7 +815,7 @@ function smash(r, o) {
   else burst(cx, cy, '#e0a866cc', 12, 260, 200, 2); // splinters
   shake(9); if (!G.quiet && G.mode !== 'online') G.hitstop = 0.06; play('smash', L.mat);
   if (G.demo) return;
-  G.stats.cleanClears++; addStyle(r, 40, 'Smash');
+  G.stats.cleanClears++; G.stats.smashes++; addStyle(r, 40, 'Smash');
   r.hunterDist = Math.min(HUNTER_MAX, r.hunterDist + 18);     // debris in his path
   radioLine('smash', 'hunter');
   if (!G.smashTold && !G.quiet) { G.smashTold = true; showToast('Smash! Hunter slowed', 1.4); }
@@ -995,6 +1101,7 @@ function act(p, action) {
 
 function caught(r, reason) {
   G.stats.catches++;
+  if (reason === 'fell') G.stats.falls++;
   if (reason === 'fell' && worldOf(G.levelIdx) === 'harbour') { burst(r.x, H - 10, '#9fd3ffee', 26, 260, 420, 3); burst(r.x, H - 10, '#ffffffcc', 12, 140, 300, 2); play('splash'); }
   if (!G.tut) r.lives--;   // mistakes during the tutorial are free
   if (G.demo) { // home-screen chase: never ends, just put the runner back on a roof ahead
@@ -1187,6 +1294,7 @@ function updateRunner(r, dt) {
       // cleared cleanly: build a streak; every 3 in a row earns a dash charge
       if (!r.hit.has(o.id) && !r.passed.has(o.id) && o.x + o.w < r.x - 12) {
         r.passed.add(o.id); G.stats.cleanClears++;
+        if (OBSTACLE_TYPES[o.type].kind === 'slide') G.stats.clearedSlide++; else G.stats.clearedJump++;
         if (o.timedBy === r.i && !G.demo) { addStyle(r, 25, 'Cradle timed'); play('perfect'); bumpStreak(r); continue; }
         addStyle(r, 5, OBSTACLE_TYPES[o.type].kind === 'slide' ? 'Slide' : r.jumpKind === 'vault' ? 'Vault' : r.jumpKind === 'kong' ? 'Dive vault' : 'Clean');
         if (!bumpStreak(r)) play('clean', r.streak);
@@ -2278,8 +2386,8 @@ load3d();
 // ---------------------------------------------------------------- UI wiring
 function show(id) { $(id).classList.remove('hidden'); }
 function hide(id) { $(id).classList.add('hidden'); }
-function hideAll() { ['menu', 'intro', 'pause', 'result', 'howtoSheet', 'mpSheet', 'stagesSheet', 'settingsSheet'].forEach(hide); }
-const openSheets = () => ['stagesSheet', 'settingsSheet', 'mpSheet', 'howtoSheet'].filter((id) => !$(id).classList.contains('hidden'));
+function hideAll() { ['menu', 'intro', 'pause', 'result', 'howtoSheet', 'mpSheet', 'stagesSheet', 'settingsSheet', 'missionsSheet'].forEach(hide); }
+const openSheets = () => ['stagesSheet', 'settingsSheet', 'missionsSheet', 'mpSheet', 'howtoSheet'].filter((id) => !$(id).classList.contains('hidden'));
 
 function setButtons(list) {
   const box = $('resultButtons');
@@ -2316,6 +2424,8 @@ function refreshMenu() {
   $('playStage').textContent = `${unlocked + 1} of 3 stages open`;
   syncAudioButtons();
   syncCtrl();
+  renderMissionBadge();
+  loadMissions();
 }
 function syncCtrl() { document.querySelectorAll('[data-ctrl]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.ctrl === G.ctrl))); }
 
@@ -2359,7 +2469,8 @@ document.addEventListener('click', (e) => {
   if (a === 'replayTutorial') { localStorage.removeItem('rg_tut_done'); hide('howtoSheet'); hide('settingsSheet'); return; }
   if (a === 'settings') { show('settingsSheet'); return; }
   if (a === 'stages') { show('stagesSheet'); return; }
-  if (a === 'closeSheet') { hide('stagesSheet'); hide('settingsSheet'); return; }
+  if (a === 'closeSheet') { hide('stagesSheet'); hide('settingsSheet'); hide('missionsSheet'); return; }
+  if (a === 'missions') { renderMissions(); show('missionsSheet'); return; }
   if (a === 'ctrl') { G.ctrl = t.dataset.ctrl === 'zones' ? 'zones' : 'swipe'; localStorage.setItem('rg_controls', G.ctrl); syncCtrl(); return; }
   if (mpAction(a, t)) return;
   if (a === 'introBack') { introBack(); return; }
@@ -2489,6 +2600,7 @@ function onlineIntro(i) {
   $('introWorld').textContent = lvl.tag;
   document.body.dataset.world = ['bazaar', 'glass', 'harbour'][i] || 'bazaar';
   $('introTaunt').textContent = room?.isHost ? 'The Hunter is picking the rooftops…' : 'Waiting for the host…';
+  renderIntroMissions(0);
   $('introMemory').textContent = `Racing: ${G.runners.map((r) => r.name).join(', ')}. First to the helicopter wins.`;
   $('introTip').textContent = '';
   $('introSource').textContent = 'online';

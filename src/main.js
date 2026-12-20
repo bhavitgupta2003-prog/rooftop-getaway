@@ -235,6 +235,9 @@ function newRunner(i, color, lives) {
 }
 
 // ---------------------------------------------------------------- AI hunter (client side)
+// true when a real AI model (not the rule-based backup) made the last decision
+function aiLive() { return !!G.aiSource && !['Offline brain', '…'].includes(G.aiSource); }
+
 function statSummary() {
   const s = G.stats;
   const out = {
@@ -298,13 +301,13 @@ async function requestChunk() {
   G.queue.push(item);
   const hs = Number.isFinite(Number(data.hunterSpeed)) ? clamp(Math.round(Number(data.hunterSpeed)), 1, 10) : BASE_HUNTER_SPEED[G.levelIdx];
   G.strategy = { hunterSpeed: hs, aggression: aggressionOf(hs), focus: data.focusSkill || item.focus || 'mixed' };
-  G.aiSource = data.source === 'claude' ? 'Claude' : 'Offline brain';
+  G.aiSource = data.source === 'ai' || data.source === 'claude' ? (data.ai || 'AI') : 'Offline brain';
   G.lastTaunt = data.taunt || 'Keep running. I am right behind you.';
   G.lastTip = data.tip || item.tip || '';
   if (G.mode === 'online' && room?.isHost) room.broadcast({ t: 'ai', rid: G.net.rid, strategy: G.strategy, src: G.aiSource, taunt: G.lastTaunt, tip: G.lastTip });
   G.lastMemory = data.memoryNote || '';
   G.brain.unshift({
-    idx, source: data.source, model: data.model, reasoning: data.reasoning || '', ms: data.ms,
+    idx, source: data.source, model: data.model, ai: data.ai, reasoning: data.reasoning || '', ms: data.ms,
     sectionId: item.id, retrieved: data.retrieved || { sections: [item.id], tips: [] },
     focus: G.strategy.focus, hunterSpeed: hs, taunt: G.lastTaunt, tip: G.lastTip,
     situations: data.profile?.situations || [], errors: data.validator?.errors || [], note: data.note,
@@ -473,8 +476,8 @@ function startLevel(i) {
     $('introMemory').textContent = G.lastMemory;
     $('introTip').textContent = G.lastTip ? `💡 Tip: ${G.lastTip}` : '';
     if (G.screen === 'intro') Voice.say(G.lastTaunt, 'hunter');
-    $('introSource').textContent = G.aiSource === 'Claude' ? 'Claude' : 'Offline rules';
-    $('introSource').className = G.aiSource === 'Claude' ? 'badge' : 'badge off';
+    $('introSource').textContent = aiLive() ? G.aiSource : 'Offline rules';
+    $('introSource').className = aiLive() ? 'badge' : 'badge off';
     enable();
   });
 }
@@ -745,7 +748,7 @@ function renderMissions() {
         <span class="bar"><i style="width:${pct}%"></i></span><em>${m.done ? 'Done' : binary ? 'Not yet' : `Best ${m.best || 0} / ${m.n}`}</em></span>
       <span class="mr">+${t?.reward || 25} ₹</span></li>`;
   }).join('');
-  const who = M.source === 'claude' ? `Set by Claude (${M.model || 'AI'}) from your last runs` : 'Set by the game\u2019s rules (AI offline) from your last runs';
+  const who = M.source === 'ai' || M.source === 'claude' ? `Set by ${M.ai || M.model || 'AI'} from your last runs` : 'Set by the game\u2019s rules (AI offline) from your last runs';
   $('missionFoot').textContent = `${who}${M.summary ? ` · ${M.summary}` : ''}. Solo stages only. New missions when all three are done.`;
 }
 
@@ -2127,10 +2130,10 @@ function drawHUD() {
   }
   // AI status chip (bottom left): who is steering the Hunter, and how hard
   ctx.font = `12px ${GAMEFONT}`; ctx.textAlign = 'left';
-  const txt = `${G.aiSource === 'Claude' ? 'CLAUDE AI' : 'OFFLINE AI'} · HUNTER LV ${G.strategy.hunterSpeed}`;
+  const txt = `${aiLive() ? G.aiSource.toUpperCase() : 'OFFLINE AI'} · HUNTER LV ${G.strategy.hunterSpeed}`;
   const tw = ctx.measureText(txt).width + 30;
   ctx.fillStyle = 'rgba(20,15,34,0.7)'; roundRect(12, H - 34, tw, 22, 11); ctx.fill();
-  ctx.fillStyle = G.aiSource === 'Claude' ? COLORS.p1 : COLORS.sodium;
+  ctx.fillStyle = aiLive() ? COLORS.p1 : COLORS.sodium;
   ctx.beginPath(); ctx.arc(24, H - 23, 4, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#f6eedf'; ctx.fillText(txt, 33, H - 19);
   // control hints for the first seconds (phones; keyboards learn from the tutorial)
@@ -2445,9 +2448,9 @@ function esc(s) { return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp
 function renderBrainLog() {
   const box = $('brainLog');
   if (!G.brain.length) { box.innerHTML = '<p class="meta">The Hunter has not made a decision yet. Run the first section.</p>'; return; }
-  const who = (e) => (e.source === 'claude' ? `Claude (${esc(e.model)})` : e.source === 'fallback' ? 'Rule-based fallback' : 'Offline, on this device');
+  const who = (e) => (e.source === 'ai' || e.source === 'claude' ? esc(e.ai || e.model) : e.source === 'fallback' ? 'Rule-based fallback' : 'Offline, on this device');
   box.innerHTML = G.brain.slice(0, 4).map((e) => `
-    <div class="entry ${e.source === 'claude' ? '' : 'off'}">
+    <div class="entry ${e.source === 'ai' || e.source === 'claude' ? '' : 'off'}">
       <div class="head">Section ${e.idx}<span>${who(e)}${e.ms != null ? `, ${e.ms} ms` : ''}</span></div>
       <div class="meta">Saw <b>${esc(e.situations.join(', ') || 'no mistakes')}</b>, looked up <b>${esc((e.retrieved.sections || []).join(', '))}</b>, chose <b>${esc(e.sectionId)}</b> at speed <b>${e.hunterSpeed}/10</b>${e.errors.length ? `, validator fixed ${e.errors.length}` : ''}</div>
       <div class="say">“${esc(e.taunt)}”</div>

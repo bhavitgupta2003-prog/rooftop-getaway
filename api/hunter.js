@@ -3,13 +3,13 @@
 //  5. Processing: identify the weakest skill and the mistake tags (situations).
 //  6. Context:    match tags against our two data sets (RAG): rooftop sections + tips.
 //  7. Processing: build the prompt from stats + matches + rules.
-//  8. AI:         Claude Haiku 5.5 returns JSON: section ID, Hunter speed, focus skill, taunt, tip.
+//  8. AI:         the model (Gemini 3.5 Flash Lite via OpenRouter, or Claude Haiku 5.5 with an Anthropic key;
+//                 see shared/ai-connection.js) returns JSON: section ID, Hunter speed, focus skill, taunt, tip.
 //  9. Processing: validate the reply (JSON, section ID, speed, text).
 //  9a.            rule-based fallback if the reply is invalid or slower than 4 seconds.
 // The game then applies the section and Hunter speed (11) and shows the taunt and tip (12).
 
-import Anthropic from '@anthropic-ai/sdk';
-import { claudeConnection, claudeKey, askClaude } from '../shared/claude-connection.js';
+import { aiConnection, aiKey, askAI, modelName } from '../shared/ai-connection.js';
 import { retrieveChunks, sectionById, SKILLS } from '../shared/library.js';
 import { retrieveTips, tipById, situationsFrom } from '../shared/tips.js';
 
@@ -145,25 +145,11 @@ const REPLY_SCHEMA = {
   additionalProperties: false,
 };
 
-let conn; // created on first use: { client, models, via }
-async function callClaude(system, user) {
+let conn; // created on first use (shared/ai-connection.js)
+async function callAI(system, user) {
   // No retries and a hard timeout: the game falls back to rules instead of waiting.
-  // (Haiku thinks by default and thinking counts toward max_tokens, so 1024 leaves room. No temperature: 5.x rejects it.)
-  conn ??= claudeConnection(AI_TIMEOUT_MS);
-  try {
-    const { msg, model } = await askClaude(conn, { system, user, schema: REPLY_SCHEMA });
-    if (msg.stop_reason === 'refusal') throw new Error('model declined the request');
-    if (msg.stop_reason === 'max_tokens') throw new Error('reply cut off at max_tokens');
-    // Read blocks by type: a reply can start with a thinking block before the text.
-    return { text: msg.content.filter((b) => b.type === 'text').map((b) => b.text).join(''), model };
-  } catch (err) {
-    if (err instanceof Anthropic.APIConnectionTimeoutError) throw new Error(`slower than ${AI_TIMEOUT_MS / 1000}s`);
-    if (err instanceof Anthropic.AuthenticationError) throw new Error(`API key rejected by ${conn.via === 'openrouter' ? 'OpenRouter' : 'Anthropic'}`);
-    if (err instanceof Anthropic.PermissionDeniedError) throw new Error('key has no access to this model, or no credit left');
-    if (err instanceof Anthropic.RateLimitError) throw new Error('rate limited');
-    if (err instanceof Anthropic.APIError) throw new Error(`Claude API ${err.status ?? ''}: ${String(err.message).slice(0, 600)}`);
-    throw err;
-  }
+  conn ??= aiConnection(AI_TIMEOUT_MS);
+  return askAI(conn, { system, user, schema: REPLY_SCHEMA, name: 'hunter_decision' });
 }
 
 function parseJSON(text) {
@@ -219,21 +205,21 @@ export default async function handler(req, res) {
   const base = { profile, retrieved, memoryNote: memoryNoteFrom(input.history) };
   const why = `Rule-based: weakest skill is ${profile.weakness}, so ${rules.sectionId} was picked.`;
 
-  if (!claudeKey()) {
-    return res.status(200).json({ ...base, source: 'fallback', model: null, ...rules, note: 'No Claude key set (ANTHROPIC_API_KEY or OPENROUTER_API_KEY)', reasoning: why, validator: { errors: [] }, ms: Date.now() - t0 });
+  if (!aiKey()) {
+    return res.status(200).json({ ...base, source: 'fallback', model: null, ...rules, note: 'No AI key set (ANTHROPIC_API_KEY or OPENROUTER_API_KEY)', reasoning: why, validator: { errors: [] }, ms: Date.now() - t0 });
   }
 
   try {
     const { system, user } = buildPrompt(input, profile, sections, tips);
-    const { text, model } = await callClaude(system, user);
+    const { text, model } = await callAI(system, user);
     const out = parseJSON(text);
     const { reply, errors } = validateReply(out, input, sections, tips, rules);
     return res.status(200).json({
-      ...base, source: 'claude', model, via: conn.via, ...reply,
+      ...base, source: 'ai', model, ai: modelName(model), via: conn.via, ...reply,
       reasoning: String(out.reasoning || '').slice(0, 200),
       validator: { errors }, ms: Date.now() - t0,
     });
   } catch (err) {
-    return res.status(200).json({ ...base, source: 'fallback', model: null, ...rules, note: `Claude unavailable: ${err.message}`, reasoning: why, validator: { errors: [] }, ms: Date.now() - t0 });
+    return res.status(200).json({ ...base, source: 'fallback', model: null, ...rules, note: `AI unavailable: ${err.message}`, reasoning: why, validator: { errors: [] }, ms: Date.now() - t0 });
   }
 }

@@ -31,6 +31,7 @@ const BOT_LEVELS = {
 };
 const ordinal = (n) => ['1st', '2nd', '3rd', '4th'][n - 1] || `${n}th`;
 const FONT = '"Barlow Semi Condensed", system-ui, sans-serif';
+const GAMEFONT = '"Lilita One", "Barlow Semi Condensed", Impact, sans-serif'; // chunky game lettering for callouts and buttons
 const DISPLAY = '"Big Shoulders Stencil Display", "Barlow Semi Condensed", Impact, sans-serif';
 // Running speed grows as you get closer to the helicopter: +30% by the end of each level.
 const SPEED_RAMP = 0.3;
@@ -433,6 +434,7 @@ function startLevel(i) {
   Ambience.setRush(0);
   G.toast = null;
   G.levelStartScore = G.score;
+  G.livesAtStart = G.mode === 'solo' ? G.lives : 3;
   G.demo = false; G.camRX = RX; G.fx = []; G.floats = []; G.shake = 0;
   G.combo = { n: 0, mult: 1, t: 0, best: 1 }; G.bullet = 0; G.cine = 0; G.slow = 1; G.counter = null; G.counterReady = 4; G.lastHero = -99;
   G.strategy = { hunterSpeed: BASE_HUNTER_SPEED[i], aggression: aggressionOf(BASE_HUNTER_SPEED[i]), focus: 'mixed' };
@@ -449,7 +451,7 @@ function startLevel(i) {
 
   G.screen = 'intro';
   hideAll();
-  $('introKicker').textContent = G.mode === 'duo' ? `2-player race, level ${i + 1}` : G.mode === 'bot' ? `Race vs ${G.runners[1].name}, level ${i + 1}` : `Level ${i + 1} of 3`;
+  $('introKicker').textContent = G.mode === 'duo' ? `2 players · Stage ${i + 1}` : G.mode === 'bot' ? `Vs ${G.runners[1].name} · Stage ${i + 1}` : `Stage ${i + 1} of 3`;
   $('introTitle').textContent = lvl.name;
   $('introWorld').textContent = lvl.tag;
   document.body.dataset.world = ['bazaar', 'glass', 'harbour'][i] || 'bazaar';
@@ -518,7 +520,7 @@ function standings() {
 
 function raceFinish(r) {
   if (!G.order.some((o) => o.s === r.i)) G.order.push({ s: r.i, t: G.levelTime });
-  if (r.bot) { G.announce = `${r.name} reached the helicopter! Finish to take 2nd.`; return; }
+  if (r.bot) { G.announce = `${r.name} escaped! Finish for 2nd`; return; }
   if (G.mode === 'bot') { G.screen = 'ending'; setTimeout(finishBotRace, 900); return; }
   onlineDone(r);
 }
@@ -541,6 +543,7 @@ function finishBotRace() {
   ];
   $('resultBody').innerHTML = `<dl class="tally">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
   saveHistory(you.finished ? 'escaped' : 'caught');
+  store.set('rg_cash', store.get('rg_cash', 0) + you.loot);
   Music.play('menu');
   if (!won) play('lose');
   const btns = [['Rematch', 'go', () => startLevel(G.levelIdx)]];
@@ -623,21 +626,35 @@ function finishSolo(escaped) {
   saveHistory(escaped ? 'escaped' : 'caught');
 
   const last = G.levelIdx === LEVELS.length - 1;
-  $('resultKicker').textContent = escaped ? (last ? 'All 3 levels cleared' : `Level ${G.levelIdx + 1} cleared`) : `Caught on ${lvl.name}`;
-  $('resultTitle').textContent = escaped ? (last ? 'You got away with it' : 'Escaped') : 'Game over';
-  $('resultBody').innerHTML = `<div class="total" id="totalScore">0</div>
-    ${isBest ? '<p class="newbest">New best score</p>' : `<p class="memory">Best ${Math.max(best, total)}</p>`}
-    <dl class="tally">${[['Cash bags', r.loot], ['Style', style], ['Lives left', r.lives], ['Time', `${G.levelTime.toFixed(0)} s`]].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+  // three stars: escape, lose no lives on this stage, grab 60% of the cash on it
+  const stars = escaped ? [true, r.lives >= (G.livesAtStart ?? 3), r.loot >= Math.ceil(courseLoot() * 0.6)] : [false, false, false];
+  const got = stars.filter(Boolean).length, saved = store.get('rg_stars', {});
+  if (got > (saved[G.levelIdx] || 0)) { saved[G.levelIdx] = got; store.set('rg_stars', saved); }
+  store.set('rg_cash', store.get('rg_cash', 0) + r.loot);
+  $('resultKicker').textContent = `Stage ${G.levelIdx + 1} · ${lvl.name}`;
+  $('resultTitle').textContent = escaped ? (last ? 'You got away!' : 'Escaped!') : 'Caught!';
+  $('resultBody').innerHTML = `<div class="gm-bigstars">${['Escape', 'No lives lost', '60% cash'].map((l, k) => `<span class="gm-bigstar ${stars[k] ? 'on' : ''}" style="--d:${0.2 + k * 0.32}s"><i>★</i><small>${l}</small></span>`).join('')}</div>
+    <div class="total" id="totalScore">0</div>
+    ${isBest ? '<p class="newbest">New best!</p>' : `<p class="memory">Best ${Math.max(best, total)}</p>`}
+    <div class="gm-rewards"><span class="gm-pill"><i class="coin">₹</i><b>+${r.loot}</b></span><span class="gm-pill">Style <b>${style}</b></span><span class="gm-pill">Time <b>${G.levelTime.toFixed(0)}s</b></span></div>`;
   countUp($('totalScore'), total);
+  stars.forEach((on, k) => on && setTimeout(() => play('clean', 3 + k), 200 + k * 320));
   Music.play('menu');
   if (!escaped) play('lose');
-  const btns = [];
-  if (escaped && !last) btns.push(['Next level', 'go', () => startLevel(G.levelIdx + 1)]);
-  if (!escaped) btns.push(['Try again', 'go', () => { G.score = G.levelStartScore; G.lives = 3; startLevel(G.levelIdx); }]);
+  const retry = () => { G.score = G.levelStartScore; G.lives = 3; startLevel(G.levelIdx); };
+  const btns = [[ICON_HOME, 'gm-sq', toMenu, 'Home']];
+  if (escaped) btns.push([ICON_RETRY, 'gm-sq', retry, 'Play this stage again']);
+  if (escaped && !last) btns.push(['Next', 'go', () => startLevel(G.levelIdx + 1)]);
+  if (!escaped) btns.push(['Try again', 'go', retry]);
   if (escaped && last) btns.push(['Play again', 'go', () => startGame('solo', 0)]);
-  btns.push(['Main menu', '', toMenu]);
   setButtons(btns);
   show('result');
+}
+
+function courseLoot() {
+  let n = 0;
+  for (const b of G.course.buildings) { n += b.items.filter((i) => i.type === 'loot').length; if (b.zip) n += b.zip.coins.length; }
+  return Math.max(1, n);
 }
 
 function finishDuo(winner) {
@@ -687,7 +704,7 @@ function smash(r, o) {
   G.stats.cleanClears++; addStyle(r, 40, 'Smash');
   r.hunterDist = Math.min(HUNTER_MAX, r.hunterDist + 18);     // debris in his path
   floatText(cx, o.y1 - 30, L.label, '#ffd36e', true); radioLine('smash', 'hunter');
-  if (!G.smashTold && !G.quiet) { G.smashTold = true; showToast('Debris slows the Hunter down', 1.6); }
+  if (!G.smashTold && !G.quiet) { G.smashTold = true; showToast('Smash! Hunter slowed', 1.4); }
   bumpStreak(r);
   if (navigator.vibrate && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate(25);
 }
@@ -720,12 +737,12 @@ function addStyle(r, pts, label) {
   const gain = Math.round(pts * C.mult);
   if (gain) { G.score += gain; G.stats.style += gain; }
   C.label = gain ? `${label} +${gain}` : label; C.labelT = 1.4;
-  if (C.mult > before) { floatText(r.x, r.y - 132, `Combo x${C.mult}`, COLORS.p1, true); play('comboUp', C.mult); }
+  if (C.mult > before) { floatText(r.x, r.y - 132, `Combo ×${C.mult}`, COLORS.p1, true); play('comboUp', C.mult); }
 }
 function breakCombo(r) {
   if (G.quiet) return;
   const C = G.combo;
-  if (C.n >= 4 && !G.demo) floatText(r.x, r.y - 120, 'Combo broken', '#ff8fa3');
+  if (C.n >= 4 && !G.demo) floatText(r.x, r.y - 120, 'Combo lost', '#ff8fa3');
   C.n = 0; C.mult = 1; C.t = 0;
 }
 function bulletTime(sec, slow) {
@@ -748,8 +765,8 @@ function resolveCounter(r) {
 function bumpStreak(r) {
   r.streak++; G.stats.bestStreak = Math.max(G.stats.bestStreak, r.streak);
   if (r.streak % STREAK_FOR_CHARGE === 0) {
-    if (r.charges < MAX_CHARGES) { r.charges++; floatText(r.x, r.y - 96, `Streak ${r.streak}: dash +1`, COLORS.sodium, true); play('charge'); radioLine('charge', 'driver'); }
-    else { floatText(r.x, r.y - 96, `Streak ${r.streak}`, COLORS.sodium, true); play('clean', r.streak); }
+    if (r.charges < MAX_CHARGES) { r.charges++; floatText(r.x, r.y - 96, '+1 Dash', COLORS.sodium, true); play('charge'); radioLine('charge', 'driver'); }
+    else { floatText(r.x, r.y - 96, `${r.streak} in a row`, COLORS.sodium, true); play('clean', r.streak); }
     return true;
   }
   return false;
@@ -809,13 +826,14 @@ function recordJump(r) {
 // The game freezes just before each move is needed and waits for the right input:
 // a lit tap zone with an arrow on phones, a key that pops up on laptops.
 const TUT_STEPS = {
-  jump:  { need: 'jump',  touch: 'Tap the right side to jump', keys: 'to jump over it', key: '↑', alt: 'Space' },
-  slide: { need: 'slide', touch: 'Tap the left side to slide', keys: 'to slide under the sign', key: '↓', alt: 'S' },
-  flip:  { need: 'jump',  touch: 'Tap again in the air to flip', keys: 'again in the air to flip', key: '↑', alt: 'Space' },
-  dash:  { need: 'dash',  touch: 'Swipe right to dash away', keys: 'to dash away from the Hunter', key: '→', alt: 'D' },
+  jump:  { need: 'jump',  swipe: 'Swipe up to jump', touch: 'Tap right to jump', keys: 'to jump', key: '↑', alt: 'Space' },
+  slide: { need: 'slide', swipe: 'Swipe down to slide', touch: 'Tap left to slide', keys: 'to slide', key: '↓', alt: 'S' },
+  flip:  { need: 'jump',  swipe: 'Tap in the air to flip', touch: 'Tap in the air to flip', keys: 'in the air to flip', key: '↑', alt: 'Space' },
+  dash:  { need: 'dash',  swipe: 'Swipe right to dash', touch: 'Swipe right to dash', keys: 'to dash', key: '→', alt: 'D' },
 };
 const TUT_ORDER = ['jump', 'slide', 'flip', 'dash'];
 G.inputMode = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys';
+G.ctrl = localStorage.getItem('rg_controls') === 'zones' ? 'zones' : 'swipe'; // swipe like a mobile runner, or the old tap-left/tap-right
 
 function tutTrigger(r) {
   const T = G.tut; if (!T || T.active || !r || G.screen !== 'play') return;
@@ -839,7 +857,7 @@ function tutStart(step, x, y) { G.tut.active = { step, x, y, t: 0, wrong: 0 }; p
 function tutFinish(skipped) {
   localStorage.setItem('rg_tut_done', '1');
   const r = G.runners[0];
-  if (r && !skipped) { floatText(r.x + 60, r.y - 150, "You're ready. Run!", COLORS.sodium, true); play('perfect'); }
+  if (r && !skipped) { floatText(r.x + 60, r.y - 150, 'Go go go!', COLORS.sodium, true); play('perfect'); }
   G.tut = null;
 }
 // returns true when the input was used up by the tutorial (wrong move while frozen)
@@ -851,7 +869,7 @@ function tutInput(action) {
     T.active.wrong = 0.35; play('sloppy'); return true;
   }
   T.done.add(T.active.step); T.n++; T.active = null;
-  const r = G.runners[0]; floatText(r.x + 40, r.y - 120, 'Nice!', COLORS.cash, true); play('select');
+  const r = G.runners[0]; floatText(r.x + 40, r.y - 120, 'Got it!', COLORS.cash, true); play('select');
   if (TUT_ORDER.every((k) => T.done.has(k))) setTimeout(() => G.tut && tutFinish(false), 600);
   return false;
 }
@@ -873,7 +891,25 @@ function drawTutorial() {
   ctx.fillStyle = '#100e14dd'; roundRect(W / 2 - 110, 56, 220, 30, 15); ctx.fill();
   ctx.fillStyle = '#f6eedf'; ctx.font = `700 14px ${FONT}`;
   ctx.fillText(`Tutorial ${T.n + 1} of ${TUT_ORDER.length}   ·   ${touch ? 'Skip ✕' : 'Esc to skip'}`, W / 2, 71);
-  if (touch) {
+  if (touch && G.ctrl === 'swipe') {
+    // a finger sliding the way to swipe, with a fading trail; the flip step is a tap
+    const dir = st.need === 'slide' ? [0, 1] : st.need === 'dash' ? [1, 0] : [0, -1], tap = a.step === 'flip';
+    const cx = W / 2, cy = H * 0.52, ph = (t * 1.15) % 1, len = 120;
+    const sx = cx - dir[0] * len / 2, sy = cy - dir[1] * len / 2;
+    const fx = tap ? cx : sx + dir[0] * len * ph, fy = tap ? cy : sy + dir[1] * len * ph;
+    if (!tap) {
+      const g = ctx.createLinearGradient(sx, sy, fx, fy);
+      g.addColorStop(0, 'rgba(255,181,71,0)'); g.addColorStop(1, 'rgba(255,181,71,0.9)');
+      ctx.strokeStyle = g; ctx.lineWidth = 16; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(fx, fy); ctx.stroke(); ctx.lineCap = 'butt';
+    } else { const p2 = (t * 1.6) % 1; ctx.strokeStyle = `rgba(255,255,255,${1 - p2})`; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(fx, fy, 16 + p2 * 34, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = COLORS.ink; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(fx, fy, 15, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#f0c9a8'; ctx.beginPath(); ctx.ellipse(fx + 5, fy + 26, 10, 18, -0.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.font = `30px ${GAMEFONT}`; ctx.lineJoin = 'round'; ctx.lineWidth = 8; ctx.strokeStyle = COLORS.ink; ctx.fillStyle = '#fff';
+    const label = st.swipe.toUpperCase();
+    ctx.strokeText(label, W / 2, H - 62); ctx.fillText(label, W / 2, H - 62);
+  } else if (touch) {
     const right = st.need !== 'slide', x0 = right ? W * 0.33 : 0, x1 = right ? W : W * 0.33;
     ctx.fillStyle = 'rgba(139,233,255,0.12)'; ctx.fillRect(x0, 96, x1 - x0, H - 150);
     ctx.strokeStyle = 'rgba(139,233,255,0.7)'; ctx.lineWidth = 2; ctx.setLineDash([10, 8]); ctx.strokeRect(x0 + 4, 100, x1 - x0 - 8, H - 158); ctx.setLineDash([]);
@@ -892,8 +928,8 @@ function drawTutorial() {
     if (st.need !== 'dash') { ctx.strokeStyle = `rgba(255,255,255,${1 - ph})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(fx, fy, 14 + ph * 30, 0, Math.PI * 2); ctx.stroke(); }
     ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(fx, fy, 13, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#f0c9a8'; ctx.beginPath(); ctx.ellipse(fx + 4, fy + 22, 9, 16, -0.2, 0, Math.PI * 2); ctx.fill();
-    ctx.font = `800 24px ${FONT}`; ctx.lineWidth = 5; ctx.strokeStyle = COLORS.ink; ctx.fillStyle = '#fff';
-    ctx.strokeText(st.touch, W / 2, H - 70); ctx.fillText(st.touch, W / 2, H - 70);
+    ctx.font = `28px ${GAMEFONT}`; ctx.lineJoin = 'round'; ctx.lineWidth = 8; ctx.strokeStyle = COLORS.ink; ctx.fillStyle = '#fff';
+    ctx.strokeText(st.touch.toUpperCase(), W / 2, H - 70); ctx.fillText(st.touch.toUpperCase(), W / 2, H - 70);
   } else {
     // a keycap that pops up, with the alternative key beside it
     const pop = 1 + 0.07 * Math.max(0, Math.sin(t * 6)), kx = W / 2, ky = H * 0.42;
@@ -929,7 +965,7 @@ function act(p, action) {
     r.jumpBuf = 0.14;
   }
   else if (action === 'dash') {
-    if (r.charges <= 0 || r.dashT > 0) { if (r.charges <= 0) floatText(r.x, r.y - 80, `Dash refilling: ${Math.ceil(DASH_REFILL - r.refill)}s`, '#ffffffaa'); return; }
+    if (r.charges <= 0 || r.dashT > 0) { if (r.charges <= 0) floatText(r.x, r.y - 80, `Dash in ${Math.ceil(DASH_REFILL - r.refill)}s`, '#ffffffaa'); return; }
     r.charges--; r.dashT = DASH_T; r.brakeT = 0; G.stats.dashes++;
     play('dash'); shake(3); radioLine('dash', 'hunter'); burst(r.x - 10, r.y - 28, COLORS.p1, 12, 120, 60, 2.5);
   } else if (action === 'brake') {
@@ -961,11 +997,11 @@ function caught(r, reason) {
   if (!G.quiet) { G.bullet = 0; G.counter = null; }
   breakCombo(r);
   const who = G.mode === 'duo' ? `P${r.i + 1}: ` : '';
-  showToast(`${who}${reason === 'fell' ? 'You fell between the buildings!' : 'The Hunter grabbed you!'}`, 2.2, true);
+  showToast(`${who}${reason === 'fell' ? 'Fell!' : 'Caught!'}`, 1.5, true);
   if (r.lives <= 0) {
     r.alive = false;
     if (G.mode === 'solo') { G.lives = 0; setTimeout(() => finishSolo(false), 700); G.screen = 'ending'; }
-    else if (r.bot) G.announce = `The Hunter caught the ${r.name}. Just finish to win!`;
+    else if (r.bot) G.announce = `${r.name} caught! Finish to win`;
     else if (G.mode === 'bot') { G.screen = 'ending'; setTimeout(finishBotRace, 700); }
     else if (G.mode === 'online') onlineDone(r);
     return;
@@ -1062,7 +1098,7 @@ function updateRunner(r, dt) {
       if (reach < 95 && (r.onGround || reach < 75)) { // a near miss: grab the ledge instead of falling
         r.climb = { t: 0, fromY: r.y, toY: front.top, x: r.x, wallX: front.x };
         r.onGround = false; r.vy = 0; r.flipT = -1; r.flips = 0; r.slideT = 0;
-        if (r.wallT <= 0) { G.stats.hits.gap++; G.stats.recent.gap++; r.wallT = 0.6; r.streak = 0; breakCombo(r); if (!G.demo) showToast('Wall! Jump earlier to skip the climb.', 1.6, true); }
+        if (r.wallT <= 0) { G.stats.hits.gap++; G.stats.recent.gap++; r.wallT = 0.6; r.streak = 0; breakCombo(r); if (!G.demo) floatText(r.x, r.y - 112, 'Jump earlier!', '#ff8fa3', true); }
         play('climb');
       }
     }
@@ -1083,7 +1119,7 @@ function updateRunner(r, dt) {
   if (r.heroArm && !r.onGround && r.vy > -420) {
     r.heroArm = false; r.hero = true; G.stats.heroLeaps++;
     bulletTime(0.8, 0.28);
-    floatText(r.x + 40, r.y - 120, 'Hero leap! Tap to flip', COLORS.p1, true);
+    floatText(r.x + 40, r.y - 120, 'Slow-mo! Tap to flip', COLORS.p1, true);
   }
   const roof = C.roofAt(r.x);
   if (r.climb || r.zip) { /* hands on the ledge or the cable */ }
@@ -1104,13 +1140,13 @@ function updateRunner(r, dt) {
     const ahead = roof.obs.find((o) => !o.broken && o.x - r.x > 220 && o.x - r.x < 460);
     const wld = worldOf(G.levelIdx);
     if (G.quiet) { /* hints are for people */ }
-    else if (ahead && wld === 'glass' && ahead.type === 'sign' && !HINTS.cradle) { HINTS.cradle = true; showToast('Window-cleaning cradle: slide under, or run through while it is winched up', 2.8); }
+    else if (ahead && wld === 'glass' && ahead.type === 'sign' && !HINTS.cradle) { HINTS.cradle = true; showToast('Cradle: slide under, or run when it lifts', 2.4); }
     else if (ahead && ahead.type === 'crate' && r.charges > 0 && !HINTS.smash && G.levelTime > 6) {
-      HINTS.smash = true; showToast(G.inputMode === 'touch' ? 'Boxes break: swipe right to dash through them' : 'Boxes break: dash (→) through them', 2.6);
+      HINTS.smash = true; showToast(G.inputMode === 'touch' ? 'Boxes break! Swipe → or tap ⚡' : 'Boxes break! Dash → through them', 2.4);
     }
   }
   if (!G.demo && !G.quiet && !G.zipHinted && r.lastRoof?.zip && r.lastRoof.zip.x0 - r.x < 420 && r.lastRoof.zip.x0 > r.x) {
-    G.zipHinted = true; showToast('Zipline ahead: jump near the edge to grab it', 2.4);
+    G.zipHinted = true; showToast('Zipline! Jump at the edge', 2.2);
   }
 
   // obstacles
@@ -1129,7 +1165,7 @@ function updateRunner(r, dt) {
         if (r.invulnT <= 0) {
           r.stumbleT = 0.45; r.invulnT = 0.8; r.dashT = 0;
           G.stats.hits[o.type]++; G.stats.recent[o.type]++;
-          if (r.streak >= 3 && !G.demo) floatText(r.x, r.y - 90, 'Streak lost', '#ff8fa3');
+          
           r.streak = 0; r.perfectId = null; shake(7); play('hit'); radioLine('hit', 'hunter'); breakCombo(r);
           burst(o.x, r.y - 30, o.type === 'sign' ? '#ff4fd8' : '#ffb547', 14, 260, 200, 3);
           r.hunterDist -= 10 + 25 * ag;
@@ -1141,7 +1177,7 @@ function updateRunner(r, dt) {
         r.passed.add(o.id); G.stats.cleanClears++;
         if (o.timedBy === r.i && !G.demo) { addStyle(r, 25, 'Cradle timed'); floatText(o.x + o.w / 2, o.y1 - 30, 'Timed it!', '#7dff9a', true); play('perfect'); bumpStreak(r); continue; }
         addStyle(r, 5, OBSTACLE_TYPES[o.type].kind === 'slide' ? 'Slide' : r.jumpKind === 'vault' ? 'Vault' : r.jumpKind === 'kong' ? 'Dive vault' : 'Clean');
-        if (!bumpStreak(r)) { floatText(o.x + o.w / 2, o.y1 - 14, r.jumpKind === 'vault' ? 'Vault' : r.jumpKind === 'kong' && !r.onGround ? 'Dive vault' : 'Clean', '#ffffffcc'); play('clean', r.streak); }
+        if (!bumpStreak(r)) { floatText(o.x + o.w / 2, o.y1 - 14, r.jumpKind === 'vault' ? 'Vault' : r.jumpKind === 'kong' && !r.onGround ? 'Dive' : 'Nice', '#ffffffcc'); play('clean', r.streak); }
         if (r.perfectId === o.id) { r.perfectId = null; G.stats.perfects++; addStyle(r, 30, 'Perfect'); floatText(o.x + o.w / 2, o.y1 - 40, 'Perfect!', COLORS.ice, true); play('perfect'); radioLine('perfect', 'driver'); }
         if (r.streak === 6 || r.streak === 12) radioLine('streak', 'driver');
       }
@@ -1204,7 +1240,7 @@ function land(r, impact) {
   }
   if (sloppy) {
     r.flips = 0; r.stumbleT = 0.4; r.streak = 0; r.hunterDist -= 18; breakCombo(r); if (r.hero) { r.hero = false; G.bullet = 0; }
-    floatText(r.x, r.y - 90, 'Sloppy landing', '#ff8fa3', true); play('sloppy'); shake(5);
+    floatText(r.x, r.y - 90, 'Sloppy!', '#ff8fa3', true); play('sloppy'); shake(5);
     return;
   }
   if (r.flips > 0) {
@@ -1327,7 +1363,7 @@ function rampSpeed(dt) {
   const step = Math.floor((m - 1) / 0.1 + 0.02); // 1 = +10%, 2 = +20%, 3 = +30%
   if (step > (G.speedStep || 0)) {
     G.speedStep = step;
-    if (G.screen === 'play' && !G.spectate) { floatText(r.x + 40, r.y - 95, `Faster! x${m.toFixed(1)}`, COLORS.sodium, true); play('speedUp'); }
+    if (G.screen === 'play' && !G.spectate) { floatText(r.x + 40, r.y - 95, 'Speed up!', COLORS.sodium, true); play('speedUp'); }
   }
 }
 
@@ -1373,22 +1409,35 @@ canvas.addEventListener('pointerdown', (e) => {
     if (Math.abs(x - W / 2) < 115 && y > 50 && y < 92) { G.tut.active = null; tutFinish(true); return; }
   }
   if (G.screen === 'finale') { if (G.fin.t > 0.6) endFinale(); return; }
+  if (G.screen === 'play' && G.mode !== 'duo') { // the dash button
+    const rect = canvas.getBoundingClientRect(), b = dashBtn();
+    const x = (e.clientX - rect.left) / rect.width * W, y = (e.clientY - rect.top) / rect.height * H;
+    if (Math.hypot(x - b.x, y - b.y) < b.r + 14) { act(G.me || 0, 'dash'); return; }
+  }
   const z = zoneAction(e.clientX, e.clientY);
   if (G.screen === 'play') { const rect = canvas.getBoundingClientRect(); G.ripples = (G.ripples || []).slice(-5); G.ripples.push({ x: (e.clientX - rect.left) / rect.width * W, y: (e.clientY - rect.top) / rect.height * H, t: 0, c: z.action === 'jump' ? '139,233,255' : z.action === 'slide' ? '255,181,71' : '255,255,255' }); }
-  touches.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now(), z, done: false });
-  act(z.p, z.action);
+  const tc = { x: e.clientX, y: e.clientY, t: performance.now(), z, done: false, timer: 0 };
+  touches.set(e.pointerId, tc);
+  if (ctrlMode() === 'zones') { act(z.p, z.action); return; }
+  // swipe controls: a swipe acts as soon as it is clear; a tap jumps when the finger lifts (or after a short hold)
+  tc.timer = setTimeout(() => { if (!tc.done) { tc.done = true; act(z.p, 'jump'); } }, 190);
 }, { passive: false });
+const ctrlMode = () => (G.mode === 'duo' ? 'zones' : G.ctrl);
 // Swipes add to the tap: swipe right = dash, swipe left = brake, swipe down = slide, swipe up = jump.
 canvas.addEventListener('pointermove', (e) => {
   const t = touches.get(e.pointerId);
   if (!t || t.done || performance.now() - t.t > 400) return;
-  const k = 30 / Math.max(cssScale, 0.5);
+  const k = ctrlMode() === 'swipe' ? 18 : 30 / Math.max(cssScale, 0.5);
   const dx = e.clientX - t.x, dy = e.clientY - t.y;
-  if (Math.abs(dx) > k && Math.abs(dx) > Math.abs(dy)) { act(t.z.p, dx > 0 ? 'dash' : 'brake'); t.done = true; }
-  else if (Math.abs(dy) > k) { act(t.z.p, dy > 0 ? 'slide' : 'jump'); t.done = true; }
+  if (Math.abs(dx) > k && Math.abs(dx) > Math.abs(dy)) { clearTimeout(t.timer); act(t.z.p, dx > 0 ? 'dash' : 'brake'); t.done = true; }
+  else if (Math.abs(dy) > k) { clearTimeout(t.timer); act(t.z.p, dy > 0 ? 'slide' : 'jump'); t.done = true; }
 });
-const endTouch = (e) => touches.delete(e.pointerId);
-canvas.addEventListener('pointerup', endTouch);
+const endTouch = (e) => { const t = touches.get(e.pointerId); if (t) clearTimeout(t.timer); touches.delete(e.pointerId); };
+canvas.addEventListener('pointerup', (e) => {
+  const t = touches.get(e.pointerId);
+  if (t && !t.done && ctrlMode() === 'swipe') { t.done = true; act(t.z.p, 'jump'); } // a tap
+  endTouch(e);
+});
 canvas.addEventListener('pointercancel', endTouch);
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -1400,13 +1449,13 @@ addEventListener('keydown', (e) => {
   G.inputMode = 'keys';
   if (k === 'Escape' && G.tut && G.screen === 'play') { G.tut.active = null; tutFinish(true); return; }
   if (G.screen === 'finale') { if (G.fin.t > 0.6) endFinale(); return; }
-  if (k === 'Escape' && !$('howtoSheet').classList.contains('hidden')) { hide('howtoSheet'); return; }
+  if (k === 'Escape' && openSheets().length) { hide(openSheets().pop()); return; }
   if (k === 'Escape' || k === 'p' || k === 'P') { G.screen === 'play' ? pause() : G.screen === 'paused' && resume(); return; }
   if (G.counter && G.screen === 'play' && G.runners[0]) { resolveCounter(G.runners[0]); return; }
   if (k === 'm' || k === 'M') { toggleSetting('music'); return; }
   if (k === 'v' || k === 'V') { toggleSetting('voice'); return; }
   if (G.screen === 'intro' && (k === 'Enter' || k === ' ') && !$('startBtn').disabled) { beginPlay(); return; }
-  if (G.screen === 'menu' && k === 'Enter' && $('mpSheet').classList.contains('hidden')) { startGame('solo', chosenLevel); return; }
+  if (G.screen === 'menu' && k === 'Enter' && !openSheets().length) { startGame('solo', chosenLevel); return; }
   if (G.mode === 'duo') {
     if (k === 'w' || k === 'W') act(0, 'jump');
     if (k === 's' || k === 'S') act(0, 'slide');
@@ -1521,12 +1570,7 @@ function drawLane(r, top, height, cropTop = 0) {
   }
   ctx.globalAlpha = 1;
   ctx.textAlign = 'center';
-  for (const f of G.floats) {
-    ctx.globalAlpha = clamp(f.life * 2, 0, 1);
-    ctx.font = f.big ? `900 24px ${DISPLAY}` : `700 15px ${FONT}`;
-    ctx.lineWidth = 4; ctx.strokeStyle = '#0f0d12cc'; ctx.strokeText(f.text, f.x - camX, f.y);
-    ctx.fillStyle = f.color; ctx.fillText(f.text, f.x - camX, f.y);
-  }
+  for (const f of G.floats) drawCallout(f, f.x - camX, f.y);
   ctx.globalAlpha = 1;
   ctx.restore();
 
@@ -1599,12 +1643,25 @@ function drawLane3D(r, top, height, cropTop = 0) {
   ctx.globalAlpha = 1; ctx.textAlign = 'center';
   for (const f of G.demo ? [] : G.floats) {   // the home-screen chase stays wordless
     const [sx, sy, sz] = V.toScreen(f.x, f.y); if (sz > 1) continue;
-    ctx.globalAlpha = clamp(f.life * 2, 0, 1);
-    ctx.font = f.big ? `900 24px ${DISPLAY}` : `700 15px ${FONT}`;
-    ctx.lineWidth = 4; ctx.strokeStyle = '#0f0d12cc'; ctx.strokeText(f.text, sx, sy);
-    ctx.fillStyle = f.color; ctx.fillText(f.text, sx, sy);
+    drawCallout(f, sx, sy);
   }
   ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+// Callouts ("PERFECT", "+50", "DOUBLE FLIP"): pop in a little too big, settle, float up and fade.
+function drawCallout(f, sx, sy) {
+  const age = 1.1 - f.life;
+  const pop = age < 0.1 ? 0.55 + age / 0.1 * 0.65 : age < 0.2 ? 1.2 - (age - 0.1) / 0.1 * 0.2 : 1;
+  ctx.save();
+  ctx.translate(sx, sy); ctx.scale(pop, pop);
+  ctx.globalAlpha = clamp(f.life * 2.4, 0, 1);
+  const text = f.text.toUpperCase();
+  ctx.font = f.big ? `27px ${GAMEFONT}` : `18px ${GAMEFONT}`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  ctx.lineWidth = f.big ? 8 : 6; ctx.strokeStyle = '#140f22'; ctx.strokeText(text, 0, 0);
+  ctx.fillStyle = f.color; ctx.fillText(text, 0, 0);
+  if (f.big) { ctx.globalAlpha *= 0.35; ctx.fillStyle = '#fff'; ctx.save(); ctx.beginPath(); ctx.rect(-400, -30, 800, 26); ctx.clip(); ctx.fillText(text, 0, 0); ctx.restore(); }
   ctx.restore();
 }
 
@@ -1857,9 +1914,9 @@ function drawHunterMeter(x, y, r, w = 150) {
   ctx.fillStyle = '#ffffff26'; roundRect(x, y, w, 6, 3); ctx.fill();
   ctx.fillStyle = danger > 0.7 ? COLORS.hunter : danger > 0.45 ? '#ff8a3d' : '#e4d9c6';
   roundRect(x, y, Math.max(6, w * danger), 6, 3); ctx.fill();
-  ctx.font = `700 12px ${FONT}`; ctx.textAlign = 'left';
+  ctx.font = `13px ${GAMEFONT}`; ctx.textAlign = 'left';
   ctx.fillStyle = danger > 0.7 ? COLORS.hunter : '#e4d9c6';
-  ctx.fillText(danger > 0.7 ? 'He is on you' : 'Hunter', x + w + 8, y + 7);
+  ctx.fillText(danger > 0.7 ? 'DANGER!' : 'HUNTER', x + w + 8, y + 7);
 }
 
 function drawHeart(x, y, full) {
@@ -1895,20 +1952,20 @@ function drawHUD() {
     if (G.mode !== 'solo') drawRaceHUD(r, HUD_R);
     else {
     // score + cash (right, clear of the pause button)
-    ctx.textAlign = 'right'; ctx.font = `900 34px ${DISPLAY}`; ctx.fillStyle = '#fff';
+    ctx.textAlign = 'right'; ctx.font = `34px ${GAMEFONT}`; ctx.fillStyle = '#fff';
     ctx.fillText(Math.floor(G.score).toString(), W - HUD_R, 40);
-    ctx.font = `700 14px ${FONT}`; ctx.fillStyle = COLORS.cash;
-    ctx.fillText(`${r.loot} bags`, W - HUD_R, 58);
+    ctx.font = `15px ${GAMEFONT}`; ctx.fillStyle = COLORS.cash;
+    ctx.fillText(`₹ ${r.loot}`, W - HUD_R, 60);
     }
     const Cb = G.combo;
     if (Cb.n > 0 && Cb.mult >= 2) {   // only once a real combo is going
       const cx = W - HUD_R, cy = 96;
-      ctx.font = `900 32px ${DISPLAY}`; ctx.fillStyle = Cb.mult >= 3 ? COLORS.sodium : '#fff';
-      ctx.fillText(`x${Cb.mult}`, cx, cy);
+      ctx.font = `32px ${GAMEFONT}`; ctx.fillStyle = Cb.mult >= 3 ? COLORS.sodium : '#fff';
+      ctx.fillText(`×${Cb.mult}`, cx, cy);
       ctx.fillStyle = '#100e14aa'; roundRect(cx - 120, cy + 8, 120, 5, 2.5); ctx.fill();
       ctx.fillStyle = Cb.mult >= 3 ? COLORS.sodium : COLORS.p1; roundRect(cx - 120, cy + 8, Math.max(5, 120 * Cb.t / COMBO_T), 5, 2.5); ctx.fill();
-      ctx.font = `700 14px ${FONT}`; ctx.fillStyle = '#f6eedf';
-      if (Cb.labelT > 0) ctx.fillText(Cb.label, cx - 50, cy - 4);
+      ctx.font = `13px ${GAMEFONT}`; ctx.fillStyle = '#f6eedf';
+      if (Cb.labelT > 0) ctx.fillText(Cb.label.toUpperCase(), cx - 50, cy - 4);
     }
     drawProgress(W / 2 - 120, 20, 240, progressOf(r), r.color);
     for (const o of G.runners) { // rivals as dots on the same bar
@@ -1918,16 +1975,8 @@ function drawHUD() {
       ctx.beginPath(); ctx.arc(W / 2 - 120 + 240 * progressOf(o), 24, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.globalAlpha = 1;
     }
-    // dash charges + streak (bottom left)
-    const bx = 16, by = H - 40;
-    ctx.font = `700 13px ${FONT}`; ctx.textAlign = 'left'; ctx.fillStyle = r.charges ? COLORS.sodium : '#b2a792';
-    ctx.fillText('Dash', bx + 10, by + 15);
-    for (let i = 0; i < MAX_CHARGES; i++) {
-      ctx.fillStyle = i < r.charges ? COLORS.sodium : '#ffffff22';
-      roundRect(bx + 46 + i * 22, by + 3, 16, 12, 3); ctx.fill();
-      if (i === r.charges) { ctx.fillStyle = '#ffb54788'; roundRect(bx + 46 + i * 22, by + 3, Math.max(2, 16 * r.refill / DASH_REFILL), 12, 3); ctx.fill(); }
-    }
-    if (r.streak >= 3) { ctx.fillStyle = '#f6eedf'; ctx.font = `600 13px ${FONT}`; ctx.fillText(`Streak ${r.streak}`, bx + 122, by + 15); }
+    drawDashButton(r);
+    if (r.streak >= 3) { ctx.fillStyle = COLORS.sodium; ctx.font = `16px ${GAMEFONT}`; ctx.textAlign = 'left'; ctx.fillText(`${r.streak} IN A ROW`, 16, H - 46); }
   } else {
     G.runners.forEach((r, i) => {
       const top = i * (H / 2);
@@ -1938,15 +1987,28 @@ function drawHUD() {
     });
     ctx.fillStyle = '#ffffff55'; ctx.fillRect(0, H / 2 - 1, W, 2);
   }
-  // AI status (bottom right): who is steering the Hunter, and how hard
-  ctx.font = `600 12px ${FONT}`; ctx.textAlign = 'right';
-  const txt = `${G.aiSource === 'Claude' ? 'Claude' : 'Offline rules'} · Hunter ${G.strategy.hunterSpeed}/10`;
-  const tw = ctx.measureText(txt).width;
+  // AI status chip (bottom left): who is steering the Hunter, and how hard
+  ctx.font = `12px ${GAMEFONT}`; ctx.textAlign = 'left';
+  const txt = `${G.aiSource === 'Claude' ? 'CLAUDE AI' : 'OFFLINE AI'} · HUNTER LV ${G.strategy.hunterSpeed}`;
+  const tw = ctx.measureText(txt).width + 30;
+  ctx.fillStyle = 'rgba(20,15,34,0.7)'; roundRect(12, H - 34, tw, 22, 11); ctx.fill();
   ctx.fillStyle = G.aiSource === 'Claude' ? COLORS.p1 : COLORS.sodium;
-  ctx.beginPath(); ctx.arc(W - 22 - tw - 9, H - 22, 3.5, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#e4d9c6'; ctx.fillText(txt, W - 22, H - 18);
+  ctx.beginPath(); ctx.arc(24, H - 23, 4, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#f6eedf'; ctx.fillText(txt, 33, H - 19);
   // control hints for the first seconds (phones; keyboards learn from the tutorial)
-  if (G.levelTime < 6 && G.mode !== 'duo' && !G.tut && G.inputMode === 'touch') {
+  if (G.levelTime < 6 && G.mode !== 'duo' && !G.tut && G.inputMode === 'touch' && G.ctrl === 'swipe') {
+    ctx.globalAlpha = clamp(6 - G.levelTime, 0, 1);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const chips = [['↑', 'JUMP'], ['↓', 'SLIDE'], ['→', 'DASH']], cw = 96;
+    chips.forEach(([g, l], k) => {
+      const x = W / 2 + (k - 1) * (cw + 10);
+      ctx.fillStyle = 'rgba(20,15,34,0.78)'; roundRect(x - cw / 2, H - 92, cw, 34, 17); ctx.fill();
+      ctx.fillStyle = COLORS.sodium; ctx.font = `20px ${GAMEFONT}`; ctx.fillText(g, x - 26, H - 74);
+      ctx.fillStyle = '#fff'; ctx.font = `15px ${GAMEFONT}`; ctx.fillText(l, x + 10, H - 74);
+    });
+    ctx.textBaseline = 'alphabetic'; ctx.globalAlpha = 1;
+  }
+  if (G.levelTime < 6 && G.mode !== 'duo' && !G.tut && G.inputMode === 'touch' && G.ctrl === 'zones') {
     ctx.globalAlpha = 0.8 * clamp(6 - G.levelTime, 0, 1);
     ctx.fillStyle = '#ffffff30'; ctx.fillRect(W * 0.33, 96, 2, H - 160);
     ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = `700 17px ${FONT}`;
@@ -1960,7 +2022,7 @@ function drawHUD() {
 // Racing a bot or friends: your place on the right, and a tag at the screen edge for anyone off-screen.
 function drawRaceHUD(r, HUD_R) {
   const st = standings(), place = st.indexOf(r) + 1;
-  ctx.textAlign = 'right'; ctx.font = `900 36px ${DISPLAY}`; ctx.fillStyle = place === 1 ? COLORS.sodium : '#fff';
+  ctx.textAlign = 'right'; ctx.font = `36px ${GAMEFONT}`; ctx.fillStyle = place === 1 ? COLORS.sodium : '#fff';
   ctx.fillText(ordinal(place), W - HUD_R, 40);
   ctx.font = `700 14px ${FONT}`; ctx.fillStyle = '#f6eedf';
   ctx.fillText(`of ${st.length}  ·  ${r.loot} cash bags`, W - HUD_R, 58);
@@ -1979,6 +2041,28 @@ function drawRaceHUD(r, HUD_R) {
   }
 }
 
+// The on-screen dash button (bottom right): tap it, or swipe right. Pips round the rim are charges.
+const dashBtn = () => ({ x: W - Math.max(70, hudRight() + 20), y: H - 74, r: 34 });
+function drawDashButton(r) {
+  const b = dashBtn(), TAU = Math.PI * 2, ready = r.charges > 0, on = r.dashT > 0;
+  ctx.save();
+  ctx.fillStyle = on ? 'rgba(139,233,255,0.35)' : 'rgba(20,15,34,0.72)';
+  ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU); ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = ready ? COLORS.sodium : 'rgba(255,255,255,0.2)'; ctx.stroke();
+  for (let i = 0; i < MAX_CHARGES; i++) { // charge pips round the rim, the next one filling up
+    const a0 = -Math.PI / 2 + (i - 1) * 0.5 - 0.2, a1 = a0 + 0.4;
+    ctx.lineWidth = 5; ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 8, a0, a1); ctx.stroke();
+    const f = i < r.charges ? 1 : i === r.charges ? r.refill / DASH_REFILL : 0;
+    if (f > 0) { ctx.strokeStyle = i < r.charges ? COLORS.sodium : '#ffb54788'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 8, a0, a0 + 0.4 * f); ctx.stroke(); }
+  }
+  ctx.lineCap = 'butt';
+  ctx.fillStyle = ready ? COLORS.sodium : 'rgba(255,255,255,0.3)'; ctx.strokeStyle = COLORS.ink; ctx.lineWidth = 2.5; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(b.x + 4, b.y - 20); ctx.lineTo(b.x - 11, b.y + 3); ctx.lineTo(b.x - 1, b.y + 3); ctx.lineTo(b.x - 5, b.y + 20); ctx.lineTo(b.x + 11, b.y - 4); ctx.lineTo(b.x + 1, b.y - 4); ctx.closePath();
+  ctx.stroke(); ctx.fill();
+  ctx.restore();
+}
+
 function drawProgress(x, y, w, frac, color) {
   ctx.fillStyle = '#100e14aa'; roundRect(x, y, w, 8, 4); ctx.fill();
   ctx.fillStyle = color; roundRect(x, y, Math.max(8, w * frac), 8, 4); ctx.fill();
@@ -1992,22 +2076,43 @@ function drawTip() {
   const b = G.tipBanner;
   if (!b || G.mode === 'duo' || G.toast) return;   // one message at a time
   ctx.save();
-  ctx.globalAlpha = clamp(b.t, 0, 1);
-  ctx.shadowColor = 'rgba(0,0,0,0.85)'; ctx.shadowBlur = 10;
-  ctx.font = `600 16px ${FONT}`; ctx.textAlign = 'center'; ctx.fillStyle = '#8ff0c0';
-  ctx.fillText(b.text, W / 2, 96, W - 80);
+  ctx.globalAlpha = clamp(b.t, 0, 1); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `600 15px ${FONT}`;
+  const tw = Math.min(W - 300, ctx.measureText(b.text).width) + 72, y = H - 28;
+  ctx.fillStyle = 'rgba(20,15,34,0.82)'; roundRect(W / 2 - tw / 2, y - 15, tw, 30, 15); ctx.fill();
+  ctx.fillStyle = COLORS.cash; roundRect(W / 2 - tw / 2 + 5, y - 10, 34, 20, 10); ctx.fill();
+  ctx.fillStyle = COLORS.ink; ctx.font = `12px ${GAMEFONT}`; ctx.fillText('TIP', W / 2 - tw / 2 + 22, y + 1);
+  ctx.fillStyle = '#dfffee'; ctx.font = `600 15px ${FONT}`; ctx.fillText(b.text, W / 2 + 18, y + 1, W - 340);
   ctx.restore();
 }
 
 function drawToast() {
   if (!G.toast) return;
   const { text, t, max, alert } = G.toast;
+  const age = max - t, fade = clamp(Math.min(t * 3, (age + 0.05) * 6), 0, 1);
+  const radio = text.startsWith('📻'), msg = text.replace(/^📻\s*/, '');
   ctx.save();
-  ctx.globalAlpha = clamp(Math.min(t, max - t + 0.2) * 3, 0, 1);
-  ctx.shadowColor = 'rgba(0,0,0,0.85)'; ctx.shadowBlur = 10;
-  ctx.font = `italic 700 19px ${FONT}`; ctx.textAlign = 'center';
-  ctx.fillStyle = alert ? '#ff8095' : '#fff';
-  ctx.fillText(text.replace(/^📻\s*/, ''), W / 2, G.mode !== 'duo' ? 96 : H / 2 - 4, W - 80);
+  ctx.globalAlpha = fade; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  if (alert) { // FELL! / CAUGHT! stamped in the middle of the screen
+    const pop = age < 0.12 ? 0.5 + age / 0.12 * 0.7 : age < 0.24 ? 1.2 - (age - 0.12) / 0.12 * 0.2 : 1;
+    ctx.translate(W / 2, G.mode !== 'duo' ? H * 0.34 : H / 2); ctx.rotate(-0.05); ctx.scale(pop, pop);
+    ctx.font = `52px ${GAMEFONT}`; ctx.lineWidth = 11; ctx.strokeStyle = '#140f22'; ctx.strokeText(msg.toUpperCase(), 0, 0);
+    ctx.fillStyle = '#ff5470'; ctx.fillText(msg.toUpperCase(), 0, 0);
+    ctx.font = `20px ${GAMEFONT}`; ctx.lineWidth = 6; ctx.strokeText('−1 ♥', 0, 38); ctx.fillStyle = '#fff'; ctx.fillText('−1 ♥', 0, 38);
+    ctx.restore(); return;
+  }
+  const y = G.mode !== 'duo' ? 92 : H / 2;
+  const label = radio ? msg : msg.toUpperCase();
+  ctx.font = radio ? `italic 600 16px ${FONT}` : `18px ${GAMEFONT}`;
+  const tagW = radio ? 70 : 0, tw = Math.min(W - 140, ctx.measureText(label).width) + 34 + tagW;
+  ctx.fillStyle = 'rgba(20,15,34,0.86)'; roundRect(W / 2 - tw / 2, y - 18, tw, 36, 18); ctx.fill();
+  ctx.strokeStyle = radio ? 'rgba(255,59,92,0.7)' : 'rgba(255,255,255,0.18)'; ctx.lineWidth = 2; roundRect(W / 2 - tw / 2, y - 18, tw, 36, 18); ctx.stroke();
+  if (radio) {
+    const x0 = W / 2 - tw / 2 + 6;
+    ctx.fillStyle = COLORS.hunter; roundRect(x0, y - 12, 58, 24, 12); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = `13px ${GAMEFONT}`; ctx.fillText('HUNTER', x0 + 29, y + 1);
+    ctx.font = `italic 600 16px ${FONT}`; ctx.fillText(label, W / 2 + tagW / 2, y + 1, W - 180);
+  } else { ctx.fillStyle = '#fff'; ctx.fillText(label, W / 2, y + 1, W - 160); }
   ctx.restore();
 }
 
@@ -2024,8 +2129,8 @@ function drawFinaleOverlay(F) {
   if (F.phase === 'blow' || F.phase === 'run' || F.phase === 'climb') {
     const k = clamp((F.t - F.blowT) * 3, 0, 1);
     ctx.globalAlpha = k; ctx.textAlign = 'left';
-    ctx.font = `900 34px ${DISPLAY}`; ctx.fillStyle = COLORS.sodium;
-    ctx.fillText(`${LEVELS[G.levelIdx].name} cleared`, 28 - (1 - k) * 30, H - bh / 2 + 2);
+    ctx.font = `34px ${GAMEFONT}`; ctx.fillStyle = COLORS.sodium;
+    ctx.fillText(`${LEVELS[G.levelIdx].name} cleared!`.toUpperCase(), 28 - (1 - k) * 30, H - bh / 2 + 2);
   }
   ctx.globalAlpha = 1; ctx.textBaseline = 'alphabetic';
 }
@@ -2057,7 +2162,7 @@ function render() {
     Ambience.tick();
   }
   if (G.screen === 'play' && !G.demo && G.atm) { // announce the change of sky as the night goes on
-    const SKY_LINES = { Evening: 'Night is falling', Night: 'Dead of night', Storm: 'Storm rolling in', 'Before dawn': 'The rain is easing', Dawn: 'Dawn is breaking', Morning: 'Sunrise. Almost there!' };
+    const SKY_LINES = { Evening: 'Night falls', Night: 'Midnight', Storm: 'Storm!', 'Before dawn': 'Rain easing', Dawn: 'Dawn', Morning: 'Sunrise! Almost there' };
     if (G.skyName && G.atm.name !== G.skyName && SKY_LINES[G.atm.name]) { const r0 = me(); floatText(r0.x + 120, r0.y - 170, SKY_LINES[G.atm.name], '#ffe3b8', true); }
     G.skyName = G.atm.name;
   } else if (G.screen !== 'play') G.skyName = null;
@@ -2083,8 +2188,8 @@ function render() {
     ctx.fillStyle = '#0f0d1266'; ctx.fillRect(0, 0, W, H);
     ctx.save(); ctx.translate(W / 2, H / 2 + 10); const sc = 1 + f * 0.35; ctx.scale(sc, sc);
     ctx.globalAlpha = clamp(f * 2, 0, 1);
-    ctx.font = `900 120px ${DISPLAY}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = 8; ctx.strokeStyle = COLORS.ink; ctx.strokeText(String(n), 0, 0);
+    ctx.font = `130px ${GAMEFONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    ctx.lineWidth = 14; ctx.strokeStyle = '#140f22'; ctx.strokeText(String(n), 0, 0);
     ctx.fillStyle = COLORS.sodium; ctx.fillText(String(n), 0, 0);
     ctx.restore(); ctx.textBaseline = 'alphabetic'; ctx.globalAlpha = 1;
   }
@@ -2142,34 +2247,47 @@ load3d();
 // ---------------------------------------------------------------- UI wiring
 function show(id) { $(id).classList.remove('hidden'); }
 function hide(id) { $(id).classList.add('hidden'); }
-function hideAll() { ['menu', 'intro', 'pause', 'result', 'howtoSheet', 'mpSheet'].forEach(hide); }
+function hideAll() { ['menu', 'intro', 'pause', 'result', 'howtoSheet', 'mpSheet', 'stagesSheet', 'settingsSheet'].forEach(hide); }
+const openSheets = () => ['stagesSheet', 'settingsSheet', 'mpSheet', 'howtoSheet'].filter((id) => !$(id).classList.contains('hidden'));
 
 function setButtons(list) {
   const box = $('resultButtons');
   box.innerHTML = '';
-  for (const [label, cls, fn] of list) {
+  for (const [label, cls, fn, aria] of list) {
     const b = document.createElement('button');
-    b.className = `btn ${cls}`;
-    b.textContent = label;
+    b.className = `btn gm-btn ${cls}`;
+    if (label.startsWith('<svg')) b.innerHTML = label; else b.textContent = label;
+    if (aria) b.setAttribute('aria-label', aria);
     b.onclick = fn;
     box.appendChild(b);
   }
 }
 
 const LEVEL_BLURB = ['Sunset, domes and kites', 'Night, glass skyscrapers', 'Rain, containers, the sea'];
+const starsHTML = (n) => [0, 1, 2].map((k) => `<i class="${k < n ? 'on' : ''}">★</i>`).join('');
+const ICON_HOME = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z" fill="currentColor"/></svg>';
+const ICON_RETRY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 1-6.6 4.7l2 .7A5 5 0 1 0 12 7v3L7 6l5-4z" fill="currentColor"/></svg>';
+
 function refreshMenu() {
   $('bestScore').textContent = store.get('rg_best', 0);
-  const unlocked = store.get('rg_unlocked', 0);
-  const bests = store.get('rg_best_levels', {});
+  $('cashTotal').textContent = store.get('rg_cash', 0);
+  $('profileName').textContent = String(store.get('rg_name', '') || 'Runner').slice(0, 14);
+  const unlocked = store.get('rg_unlocked', 0), stars = store.get('rg_stars', {});
   chosenLevel = Math.min(chosenLevel, unlocked);
   document.querySelectorAll('.lvl').forEach((c) => {
     const i = Number(c.dataset.level);
     c.disabled = i > unlocked;
     c.setAttribute('aria-checked', String(i === chosenLevel));
-    c.querySelector('small').textContent = i > unlocked ? '🔒' : '';
+    c.querySelector('small').textContent = i > unlocked ? `🔒 Beat stage ${i} to unlock` : '';
+    const ls = c.querySelector('.gm-lstars'); if (ls) ls.innerHTML = starsHTML(stars[i] || 0);
   });
+  $('starTotal').textContent = Object.values(stars).reduce((a, b) => a + b, 0);
+  $('playStage').textContent = `Stage ${chosenLevel + 1} · ${LEVELS[chosenLevel].name}`;
+  $('playStars').innerHTML = starsHTML(stars[chosenLevel] || 0);
   syncAudioButtons();
+  syncCtrl();
 }
+function syncCtrl() { document.querySelectorAll('[data-ctrl]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.ctrl === G.ctrl))); }
 
 function syncAudioButtons() {
   document.querySelectorAll('[data-toggle]').forEach((b) => b.setAttribute('aria-pressed', String(!!settings[b.dataset.toggle])));
@@ -2203,12 +2321,16 @@ document.addEventListener('click', (e) => {
   unlock();
   if (G.screen === 'menu' && Music.mode === 'off') Music.play('menu');
   if (t.dataset.toggle) { toggleSetting(t.dataset.toggle); return; }
-  if (t.dataset.level != null) { chosenLevel = Number(t.dataset.level); Sfx.select(); refreshMenu(); if (G.demo) G.levelIdx = chosenLevel; return; }
+  if (t.dataset.level != null) { chosenLevel = Number(t.dataset.level); Sfx.select(); refreshMenu(); if (G.demo) G.levelIdx = chosenLevel; setTimeout(() => hide('stagesSheet'), 180); return; }
   const a = t.dataset.action;
   Sfx.ui();
   if (a === 'howto') { show('howtoSheet'); return; }
   if (a === 'closeHowto') { hide('howtoSheet'); return; }
-  if (a === 'replayTutorial') { localStorage.removeItem('rg_tut_done'); hide('howtoSheet'); return; }
+  if (a === 'replayTutorial') { localStorage.removeItem('rg_tut_done'); hide('howtoSheet'); hide('settingsSheet'); return; }
+  if (a === 'settings') { show('settingsSheet'); return; }
+  if (a === 'stages') { show('stagesSheet'); return; }
+  if (a === 'closeSheet') { hide('stagesSheet'); hide('settingsSheet'); return; }
+  if (a === 'ctrl') { G.ctrl = t.dataset.ctrl === 'zones' ? 'zones' : 'swipe'; localStorage.setItem('rg_controls', G.ctrl); syncCtrl(); return; }
   if (mpAction(a, t)) return;
   if (a === 'solo') startGame('solo', chosenLevel);
   else if (a === 'resume') resume();

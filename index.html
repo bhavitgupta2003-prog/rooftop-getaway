@@ -9,63 +9,96 @@
   <title>Rooftop Getaway</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;600;700&family=Big+Shoulders+Stencil+Display:wght@800;900&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Barlow+Semi+Condensed:wght@400;600;700&family=Big+Shoulders+Stencil+Display:wght@800;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
   <div id="stage">
     <canvas id="game3d" aria-hidden="true"></canvas>
     <canvas id="game" aria-label="Rooftop Getaway game"></canvas>
-    <button id="pauseBtn" class="icon-btn hidden" aria-label="Pause">II</button>
+    <button id="pauseBtn" class="icon-btn hidden" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1.5" fill="currentColor"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.5" fill="currentColor"/></svg></button>
 
-    <!-- Home: title screen over a live chase -->
-    <div id="menu" class="overlay home">
-      <h1 class="logo" aria-label="Rooftop Getaway"><span>Rooftop</span><span>Getaway</span></h1>
+    <!-- Home: a game lobby over the live chase -->
+    <div id="menu" class="overlay gm-home">
+      <header class="gm-top">
+        <div class="gm-profile">
+          <span class="gm-avatar" aria-hidden="true"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="20" fill="#2f9fc4"/><path d="M9 38c1-9 5-13 11-13s10 4 11 13" fill="#227a99"/><circle cx="20" cy="17" r="8" fill="#b9784f"/><path d="M11 17c0-7 4-11 9-11s9 4 9 11c-2-3-5-4-9-4s-7 1-9 4z" fill="#1d6680"/><rect x="13" y="16" width="14" height="3.4" rx="1.7" fill="#e8344e"/></svg></span>
+          <span class="gm-pname"><b id="profileName">Runner</b><span class="gm-stars-total"><i aria-hidden="true">★</i><b id="starTotal">0</b>/9</span></span>
+        </div>
+        <div class="gm-wallet">
+          <span class="gm-pill" title="Cash bags collected"><i class="coin" aria-hidden="true">₹</i><b id="cashTotal">0</b></span>
+          <span class="gm-pill" title="Best score"><i class="cup" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M5 2h10v5a5 5 0 0 1-10 0z M5 4H2v2a3 3 0 0 0 3 3 M15 4h3v2a3 3 0 0 1-3 3 M8 12h4v3H8z M6 16h8v2H6z" fill="#ffd36e" stroke="#ffd36e"/></svg></i><b id="bestScore">0</b></span>
+          <button class="gm-round" data-action="settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm9 4.6v-2.2l-2.4-.6a7 7 0 0 0-.7-1.7l1.3-2.1-1.6-1.6-2.1 1.3a7 7 0 0 0-1.7-.7L13.1 3h-2.2l-.6 2.4a7 7 0 0 0-1.7.7L6.5 4.8 4.9 6.4l1.3 2.1a7 7 0 0 0-.7 1.7L3 10.9v2.2l2.4.6c.2.6.4 1.2.7 1.7l-1.3 2.1 1.6 1.6 2.1-1.3c.5.3 1.1.5 1.7.7l.6 2.4h2.2l.6-2.4c.6-.2 1.2-.4 1.7-.7l2.1 1.3 1.6-1.6-1.3-2.1c.3-.5.5-1.1.7-1.7z" fill="currentColor"/></svg></button>
+        </div>
+      </header>
 
-      <div class="audio" role="group" aria-label="Sound">
-        <button class="tog" data-toggle="music" aria-pressed="true"><span class="ico" aria-hidden="true">♫</span>Music</button>
-        <button class="tog" data-toggle="sfx" aria-pressed="true"><span class="ico" aria-hidden="true">✦</span>Effects</button>
-        <button class="tog" data-toggle="voice" aria-pressed="true"><span class="ico" aria-hidden="true">◉</span>Voice</button>
-        <button class="tog" data-toggle="view3d" aria-pressed="true"><span class="ico" aria-hidden="true">◆</span>3D</button>
+      <div class="gm-title">
+        <h1 class="gm-logo" aria-label="Rooftop Getaway"><span>Rooftop</span><span>Getaway</span></h1>
+        <p class="gm-tag">He learns how you run</p>
       </div>
 
-      <p class="tagline">He learns how you run.</p>
+      <nav class="gm-modes" aria-label="Game modes">
+        <button class="gm-tile" data-action="stages"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 7l7-3 10 3 7-3v21l-7 3-10-3-7 3z" fill="#3a2f5e" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M11 4v21M21 7v21" stroke="#fff" stroke-width="2"/><circle cx="16" cy="14" r="3" fill="#ffb547"/></svg><span>Stages</span></button>
+        <button class="gm-tile" data-action="botMenu"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="6" y="9" width="20" height="16" rx="5" fill="#3a2f5e" stroke="#fff" stroke-width="2"/><circle cx="12" cy="17" r="2.6" fill="#8be9ff"/><circle cx="20" cy="17" r="2.6" fill="#8be9ff"/><path d="M16 9V5" stroke="#fff" stroke-width="2"/><circle cx="16" cy="4" r="2" fill="#ffb547"/><path d="M3 15v5M29 15v5" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg><span>Vs Bot</span></button>
+        <button class="gm-tile" data-action="friendsMenu"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="11" cy="11" r="4.5" fill="#8be9ff" stroke="#fff" stroke-width="2"/><circle cx="22" cy="12" r="4" fill="#ffa94d" stroke="#fff" stroke-width="2"/><path d="M3 27c0-6 3.5-9 8-9s8 3 8 9z" fill="#3a2f5e" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M17 20c1.3-1.2 3-1.8 5-1.8 4 0 7 2.7 7 8.8h-9" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg><span>Friends</span></button>
+      </nav>
 
-      <section class="home-main">
-        <button class="btn go play" data-action="solo">Play</button>
-        <nav class="links" aria-label="More ways to play">
-          <button class="link" data-action="botMenu">Race a bot</button>
-          <button class="link" data-action="friendsMenu">Play with friends</button>
-          <button class="link" data-action="howto">How to play</button>
-        </nav>
-      </section>
+      <div class="gm-play">
+        <button class="gm-play-btn" data-action="solo">
+          <span class="gm-play-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg>Play</span>
+          <span class="gm-play-stage" id="playStage">Stage 1 · Old City Bazaar</span>
+        </button>
+        <span class="gm-play-stars" id="playStars" aria-label="Stars on this stage"></span>
+      </div>
 
-      <section class="board">
-        <div class="levels" role="radiogroup" aria-label="Pick your rooftop">
-          <button class="lvl" data-level="0" role="radio"><span class="n">1</span><b>Old City Bazaar</b><small></small></button>
-          <button class="lvl" data-level="1" role="radio"><span class="n">2</span><b>Glass Towers</b><small></small></button>
-          <button class="lvl" data-level="2" role="radio"><span class="n">3</span><b>Storm Harbour</b><small></small></button>
+      <div class="gm-radio" aria-live="off"><span class="gm-radio-tag">Hunter</span><span id="tickerText"></span></div>
+    </div>
+
+    <!-- Stage select -->
+    <div id="stagesSheet" class="overlay hidden gm-sheet">
+      <div class="gm-panel gm-stages" role="dialog" aria-modal="true" aria-labelledby="stagesTitle">
+        <div class="gm-head"><h2 id="stagesTitle">Stages</h2><button class="gm-round gm-close" data-action="closeSheet" aria-label="Close">✕</button></div>
+        <div class="gm-stage-row" role="radiogroup" aria-labelledby="stagesTitle">
+          <button class="lvl" data-level="0" role="radio"><span class="sky" data-sky="0"></span><span class="gm-num">1</span><b>Old City Bazaar</b><span class="gm-lstars"></span><small></small></button>
+          <button class="lvl" data-level="1" role="radio"><span class="sky" data-sky="1"></span><span class="gm-num">2</span><b>Glass Towers</b><span class="gm-lstars"></span><small></small></button>
+          <button class="lvl" data-level="2" role="radio"><span class="sky" data-sky="2"></span><span class="gm-num">3</span><b>Storm Harbour</b><span class="gm-lstars"></span><small></small></button>
         </div>
-        <p class="best">Best <b id="bestScore">0</b></p>
-      </section>
+        <p class="gm-hint">★ Escape &nbsp; ★ Lose no lives &nbsp; ★ Grab 60% of the cash</p>
+      </div>
+    </div>
 
-      <div class="ticker" aria-live="off"><span class="on-air">Hunter</span><span id="tickerText"></span></div>
+    <!-- Settings -->
+    <div id="settingsSheet" class="overlay hidden gm-sheet">
+      <div class="gm-panel gm-settings" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+        <div class="gm-head"><h2 id="settingsTitle">Settings</h2><button class="gm-round gm-close" data-action="closeSheet" aria-label="Close">✕</button></div>
+        <div class="gm-toggles" role="group" aria-label="Sound and view">
+          <button class="gm-switch" data-toggle="music" aria-pressed="true"><span>Music</span><i></i></button>
+          <button class="gm-switch" data-toggle="sfx" aria-pressed="true"><span>Effects</span><i></i></button>
+          <button class="gm-switch" data-toggle="voice" aria-pressed="true"><span>Voice</span><i></i></button>
+          <button class="gm-switch" data-toggle="view3d" aria-pressed="true"><span>3D view</span><i></i></button>
+        </div>
+        <div class="gm-seg-row"><span>Controls</span>
+          <div class="gm-seg" role="radiogroup" aria-label="Controls">
+            <button data-action="ctrl" data-ctrl="swipe" role="radio">Swipe</button>
+            <button data-action="ctrl" data-ctrl="zones" role="radio">Tap sides</button>
+          </div>
+        </div>
+        <div class="gm-btns"><button class="btn gm-btn" data-action="howto">How to play</button><button class="btn gm-btn" data-action="replayTutorial">Replay tutorial</button></div>
+      </div>
     </div>
 
     <!-- Full instructions -->
     <div id="howtoSheet" class="overlay hidden">
-      <div class="card wide howto-sheet">
-        <h2>How to play</h2>
-        <ul class="controls">
-          <li><kbd>↑</kbd><span><b>Jump</b> crates, barriers and gaps. Tap again in the air to flip.</span></li>
-          <li><kbd>↓</kbd><span><b>Slide</b> under signs.</span></li>
-          <li><kbd>→</kbd><span><b>Dash</b> away, or smash through boxes.</span></li>
-          <li><kbd>←</kbd><span><b>Brake</b> to time a jump.</span></li>
+      <div class="gm-panel howto-sheet" role="dialog" aria-modal="true" aria-labelledby="howtoTitle">
+        <div class="gm-head"><h2 id="howtoTitle">How to play</h2><button class="gm-round gm-close" data-action="closeHowto" aria-label="Close">✕</button></div>
+        <ul class="gm-gestures">
+          <li><span class="g up" aria-hidden="true"></span><b>Jump</b><small>Swipe up or tap</small></li>
+          <li><span class="g down" aria-hidden="true"></span><b>Slide</b><small>Swipe down</small></li>
+          <li><span class="g right" aria-hidden="true"></span><b>Dash</b><small>Swipe right or ⚡. Smashes boxes</small></li>
+          <li><span class="g tap" aria-hidden="true"></span><b>Flip</b><small>Tap again in the air</small></li>
         </ul>
-        <p class="howto-touch">On a phone: tap right to jump, tap left to slide, swipe to dash or brake.</p>
-        <p class="howto-goal">Reach the helicopter. The Hunter studies your mistakes and builds the next rooftops to test them.</p>
-        <div class="howto-actions"><button class="btn ghost" data-action="replayTutorial">Replay tutorial</button>
-        <button class="btn go" data-action="closeHowto">Got it</button></div>
+        <p class="gm-hint">Reach the helicopter. The Hunter studies your mistakes and builds the next rooftops to test them. Keyboard: ↑ ↓ → ←</p>
+        <div class="gm-btns"><button class="btn gm-btn go" data-action="closeHowto">Got it</button></div>
       </div>
     </div>
 
@@ -86,7 +119,7 @@
           <p id="introMemory" class="memory"></p>
           <p id="introTip" class="memory tip"></p>
         </div>
-        <button id="startBtn" class="btn go" disabled>Run</button>
+        <button id="startBtn" class="btn go gm-btn" disabled>Run</button>
       </div>
     </div>
 
@@ -95,16 +128,15 @@
       <div class="card wide">
         <div class="pause-head">
           <h2>Paused</h2>
-          <div class="row">
-            <button class="btn go" data-action="resume">Resume</button>
-            <button class="link" data-action="restart">Restart</button>
-            <button class="link" data-action="menu">Main menu</button>
+          <div class="gm-btns">
+            <button class="btn gm-btn gm-sq" data-action="menu" aria-label="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z" fill="currentColor"/></svg></button>
+            <button class="btn gm-btn gm-sq" data-action="restart" aria-label="Restart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 1-6.6 4.7l2 .7A5 5 0 1 0 12 7v3L7 6l5-4z" fill="currentColor"/></svg></button>
+            <button class="btn go gm-btn" data-action="resume">Resume</button>
           </div>
-          <div class="audio inline" role="group" aria-label="Sound">
-            <button class="tog" data-toggle="music" aria-pressed="true"><span class="ico" aria-hidden="true">♫</span>Music</button>
-            <button class="tog" data-toggle="sfx" aria-pressed="true"><span class="ico" aria-hidden="true">✦</span>Effects</button>
-            <button class="tog" data-toggle="voice" aria-pressed="true"><span class="ico" aria-hidden="true">◉</span>Voice</button>
-        <button class="tog" data-toggle="view3d" aria-pressed="true"><span class="ico" aria-hidden="true">◆</span>3D</button>
+          <div class="gm-toggles inline" role="group" aria-label="Sound and view">
+            <button class="gm-switch" data-toggle="music" aria-pressed="true"><span>Music</span><i></i></button>
+            <button class="gm-switch" data-toggle="sfx" aria-pressed="true"><span>Effects</span><i></i></button>
+            <button class="gm-switch" data-toggle="view3d" aria-pressed="true"><span>3D</span><i></i></button>
           </div>
         </div>
         <h3>What the Hunter decided</h3>

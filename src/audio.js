@@ -206,20 +206,43 @@ export const Sfx = {
   lose() { if (!ready()) return; const t = now(); [392, 370, 349, 262].forEach((f, i) => osc('triangle', f, f * (i === 3 ? 0.8 : 1), t + i * 0.22, 0.3, 0.08)); },
 };
 
-// ---------------------------------------------------------------- generative music
-// A minor, i-VI-III-VII (Am F C G). Menu: slow pads and a soft arp.
-// Levels: bass, arp and drums; tempo rises per level; intensity (Hunter distance) adds layers.
-const CHORDS = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]];
-// each level has its own progression: market (Am F C G), the bay at night (Dm Bb F C), dawn heights (Em C G D)
-const LEVEL_CHORDS = [CHORDS, [[50, 53, 57], [46, 50, 53], [53, 57, 60], [48, 52, 55]], [[52, 55, 59], [48, 52, 55], [55, 59, 62], [50, 54, 57]]];
+// ---------------------------------------------------------------- music
+// An upbeat street-runner groove, all synthesized: swung hip-hop drums with claps, a bouncy
+// bassline, off-beat chord stabs and a steel-drum hook. Bright major key (F G Em Am, IV-V-iii-vi).
+// Each world is transposed; the tempo rises with your speed; the Hunter closing in adds layers.
+const PROG = [[53, 57, 60, 64], [55, 59, 62, 65], [52, 55, 59, 62], [57, 60, 64, 67]]; // Fmaj7 G7 Em7 Am7
+const LEVEL_KEY = [0, 2, -3];
+// the hook: [step, midi, length in 16ths]; bars 1-4 ask, bars 5-8 answer
+const HOOK = [
+  [[0, 79, 2], [2, 81, 2], [4, 84, 3], [7, 81, 1], [8, 79, 2], [10, 76, 2], [12, 79, 4]],
+  [[0, 74, 2], [2, 76, 2], [4, 79, 3], [7, 76, 1], [8, 74, 2], [10, 72, 2], [12, 74, 3], [15, 76, 1]],
+  [[0, 79, 2], [2, 81, 2], [4, 84, 2], [6, 86, 2], [8, 84, 2], [10, 81, 2], [12, 79, 2], [14, 76, 2]],
+  [[0, 76, 3], [3, 74, 1], [4, 72, 4], [10, 74, 1], [11, 76, 1], [12, 79, 4]],
+  [[0, 84, 2], [2, 81, 2], [4, 79, 2], [6, 81, 2], [8, 84, 3], [11, 86, 1], [12, 84, 4]],
+  [[0, 86, 2], [2, 84, 2], [4, 81, 2], [6, 79, 2], [8, 81, 4], [14, 79, 2]],
+  [[0, 76, 2], [2, 79, 2], [4, 76, 2], [6, 74, 2], [8, 76, 2], [10, 79, 2], [12, 81, 2], [14, 83, 2]],
+  [[0, 84, 4], [6, 81, 2], [8, 79, 2], [10, 76, 2], [12, 72, 4]],
+];
+const BASS = [[0, 0, 3], [3, 0, 1], [6, 12, 2], [8, 0, 2], [11, 7, 1], [14, 0, 2]]; // [step, interval, length]
 const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
 
+// steel drum: a sine with a bright, quickly fading overtone
+function pan(f, t, dur, vol, out) {
+  osc('sine', f, f, t, dur, vol, out, { attack: 0.003, toEcho: 0.22 });
+  osc('sine', f * 2, f * 2, t, dur * 0.45, vol * 0.42, out, { attack: 0.002 });
+  osc('triangle', f * 3.01, f * 3.01, t, dur * 0.2, vol * 0.12, out, { attack: 0.002 });
+}
+function clap(t, vol, out) {
+  for (let k = 0; k < 3; k++) noise(t + k * 0.011, 0.02, vol * 0.7, { type: 'bandpass', f0: 1500, q: 1.2, out, attack: 0.001 });
+  noise(t + 0.033, 0.16, vol, { type: 'bandpass', f0: 1300, f1: 1000, q: 1, out, attack: 0.002 });
+}
+
 export const Music = {
-  mode: 'off', bpm: 92, baseBpm: 92, speed: 1, step: 0, nextT: 0, timer: null, intensity: 0, ducked: false, paused: false,
+  mode: 'off', bpm: 100, baseBpm: 100, speed: 1, step: 0, nextT: 0, timer: null, intensity: 0, ducked: false, paused: false, loops: 0,
   play(mode, level = 0) {
     if (!ac) return;
-    this.mode = mode; this.level = level; this.bpm = mode === 'menu' ? 92 : [112, 122, 132][level] || 120;
-    this.baseBpm = this.bpm; this.speed = 1;
+    this.mode = mode; this.level = level; this.bpm = mode === 'menu' ? 98 : [104, 108, 112][level] || 104;
+    this.baseBpm = this.bpm; this.speed = 1; this.loops = 0;
     this.step = 0; this.nextT = ac.currentTime + 0.08; this.intensity = 0; this.paused = false;
     if (!this.timer) this.timer = setInterval(() => this.tick(), 25);
     this.apply();
@@ -229,11 +252,11 @@ export const Music = {
   duck(d) { this.ducked = d; this.apply(); },
   setIntensity(v) { this.intensity = Math.max(0, Math.min(1, v)); },
   // running speed (1 = level start, 1.3 = top speed) pushes the tempo up with it
-  setSpeed(k) { if (this.mode !== 'level') return; this.speed = k; this.bpm = this.baseBpm * (1 + (k - 1) * 0.6); },
+  setSpeed(k) { if (this.mode !== 'level') return; this.speed = k; this.bpm = this.baseBpm * (1 + (k - 1) * 0.5); },
   apply() {
     if (!ac) return;
     const on = settings.music && this.mode !== 'off';
-    const target = !on ? 0 : this.paused ? 0.12 : this.ducked ? 0.22 : this.mode === 'menu' ? 0.5 : 0.42;
+    const target = !on ? 0 : this.paused ? 0.12 : this.ducked ? 0.22 : this.mode === 'menu' ? 0.46 : 0.42;
     musicBus.gain.cancelScheduledValues(ac.currentTime);
     musicBus.gain.setTargetAtTime(target, ac.currentTime, 0.15);
   },
@@ -242,60 +265,59 @@ export const Music = {
     const spb = 60 / this.bpm / 4; // one 16th note
     while (this.nextT < ac.currentTime + 0.12) {
       if (this.nextT < ac.currentTime - 0.2) this.nextT = ac.currentTime + 0.02; // tab was hidden
-      this.playStep(this.step, this.nextT, spb);
-      this.nextT += spb; this.step = (this.step + 1) % 64;
+      const swing = this.step % 2 ? spb * 0.16 : 0; // lazy off-beat 16ths: the hip-hop bounce
+      this.playStep(this.step, this.nextT + swing, spb);
+      this.nextT += spb; this.step = (this.step + 1) % 128;
+      if (this.step === 0) this.loops++;
     }
   },
   playStep(s, t, spb) {
-    const bar = Math.floor(s / 16), i = s % 16, chord = (this.mode === 'menu' ? CHORDS : LEVEL_CHORDS[this.level] || CHORDS)[bar];
+    const bar = Math.floor(s / 16), i = s % 16, menu = this.mode === 'menu';
+    const key = menu ? 0 : LEVEL_KEY[this.level] || 0;
+    const chord = PROG[bar % 4].map((n) => n + key), root = chord[0] - 24;
     const I = this.paused ? 0 : this.intensity;
-    if (this.mode === 'menu') {
-      if (i === 0) chord.forEach((n) => osc('triangle', midi(n), midi(n), t, spb * 15, 0.035, musicBus, { attack: 0.4 }));
-      if (i === 0 || i === 8) osc('sine', midi(chord[0] - 24), midi(chord[0] - 24), t, spb * 7, 0.09, musicBus, { attack: 0.05 });
-      if (i % 2 === 0) { const n = chord[(i / 2) % 3] + 12; osc('sine', midi(n), midi(n), t, spb * 1.5, 0.025, musicBus, { toEcho: 0.5 }); }
-      if (i % 4 === 2) noise(t, 0.03, 0.012, { type: 'highpass', f0: 7000, out: musicBus });
-      return;
-    }
-    // how far into the speed ramp we are (0 at the start, 1 at top speed): adds layers as you go faster
-    const S = Math.max(0, Math.min(1, (this.speed - 1) / 0.3));
-    const half = spb * 8;
-    // pad: a soft wide chord under everything, held for the bar (through the pump bus)
-    if (i === 0) chord.forEach((n, k) => osc('sawtooth', midi(n) * (k === 1 ? 1.004 : 1), midi(n), t, spb * 16, 0.017, pumpBus, { attack: 0.45, filter: { type: 'lowpass', freq: 700 + I * 900 + S * 700, q: 0.7 } }));
-    // bass: driving 8ths with an octave pop, plus a sub an octave below
-    if (i % 2 === 0) {
-      const n = chord[0] - 24 + (i % 8 === 6 ? 12 : 0);
-      osc('sawtooth', midi(n), midi(n), t, spb * 1.6, 0.07, pumpBus, { filter: { type: 'lowpass', freq: 420 + I * 500 + S * 400, q: 4 } });
-      if (i % 4 === 0) osc('sine', midi(chord[0] - 36), midi(chord[0] - 36), t, spb * 3.5, 0.1, pumpBus);
-    }
-    // arp: 16ths over the chord, bouncing left/right, brighter when the Hunter is close
-    const arp = [0, 1, 2, 1, 2, 0, 1, 2][i % 8];
-    const an = chord[arp] + 12 + (i >= 8 && (I > 0.5 || S > 0.6) ? 12 : 0);
-    osc('square', midi(an), midi(an), t, spb * 0.9, 0.02 + I * 0.012, i % 2 ? panR : panL, { filter: { type: 'lowpass', freq: 1200 + I * 2600 + S * 1200 }, toEcho: 0.25 });
-    // lead hook: a short melody that joins once you speed up (or the Hunter gets close)
-    if ((S > 0.3 || I > 0.55) && [0, 3, 6, 10, 12].includes(i)) {
-      const hook = [chord[2] + 12, chord[1] + 12, chord[0] + 12, chord[1] + 12, chord[2] + 24][[0, 3, 6, 10, 12].indexOf(i)];
-      osc('sawtooth', midi(hook), midi(hook), t, spb * (i === 12 ? 3 : 1.8), 0.026, musicBus, { attack: 0.01, filter: { type: 'lowpass', freq: 2200 + S * 1500, q: 2 }, toEcho: 0.45 });
-    }
-    // drums: a punchy kick (click + body), a snare with a tone and a crack, hats that open up with speed
-    const kick = i % 4 === 0 || (I > 0.6 && i === 14) || (S > 0.7 && i === 10);
+    const S = menu ? 0 : Math.max(0, Math.min(1, (this.speed - 1) / 0.3)); // 0 at the start, 1 at top speed
+    const intro = !menu && this.loops === 0 && bar < 2; // first two bars: drums and bass only, then the hook drops
+
+    // drums
+    const kick = i === 0 || i === 6 || i === 10 || (I > 0.55 && i === 14) || (S > 0.6 && i === 3);
     if (kick) {
-      osc('sine', 160, 40, t, 0.22, 0.36, musicBus);
-      noise(t, 0.012, 0.08, { type: 'highpass', f0: 3000, out: musicBus, attack: 0.001 });
+      osc('sine', 150, 42, t, 0.24, 0.42, musicBus);
+      osc('triangle', 600, 90, t, 0.03, 0.06, musicBus);
       pumpBus.gain.cancelScheduledValues(t);
-      pumpBus.gain.setValueAtTime(0.45, t);
-      pumpBus.gain.linearRampToValueAtTime(1, t + spb * 2.6);
+      pumpBus.gain.setValueAtTime(0.5, t);
+      pumpBus.gain.linearRampToValueAtTime(1, t + spb * 2.4);
     }
-    if (i === 4 || i === 12) {
-      osc('triangle', 200, 150, t, 0.09, 0.09, musicBus);
-      noise(t, 0.18, 0.11, { type: 'bandpass', f0: 2000, f1: 1400, q: 0.8, out: musicBus });
+    if (i === 4 || i === 12) { clap(t, menu ? 0.09 : 0.12, musicBus); osc('triangle', 210, 160, t, 0.08, 0.07, musicBus); }
+    if (bar % 4 === 3 && i >= 13 && (S > 0.4 || bar === 7)) clap(t, 0.06 + (i - 13) * 0.02, musicBus); // fill into the next phrase
+    if (i % 2 === 0 || S > 0.3 || I > 0.4) noise(t, 0.03, i % 4 === 2 ? 0.035 : 0.022, { type: 'highpass', f0: 8500, out: musicBus });
+    if (i === 14) noise(t, 0.2, 0.03, { type: 'highpass', f0: 7000, out: musicBus }); // open hat
+    if (!menu && (S > 0.5 || I > 0.6) && i % 2 === 1) noise(t, 0.05, 0.018, { type: 'bandpass', f0: 6000, q: 2, out: musicBus }); // shaker
+
+    // bass: bouncy and round, ducking under the kick
+    for (const [st, iv, len] of BASS) if (st === i) {
+      const f = midi(root + iv);
+      osc('sawtooth', f, f, t, spb * len * 0.9, 0.06, pumpBus, { attack: 0.004, filter: { type: 'lowpass', freq: 380 + S * 300 + I * 300, q: 3 } });
+      osc('sine', f, f, t, spb * len * 0.95, 0.12, pumpBus, { attack: 0.004 });
     }
-    if (S > 0.5 && i === 15) noise(t, 0.08, 0.07, { type: 'bandpass', f0: 2200, q: 0.8, out: musicBus }); // ghost snare
-    if (i % 2 === 1 || I > 0.35 || S > 0.4) noise(t, 0.035, i % 2 ? 0.03 : 0.015, { type: 'highpass', f0: 8000, out: musicBus });
-    if (S > 0.2 && i % 4 === 2) noise(t, 0.16, 0.025, { type: 'highpass', f0: 6500, out: musicBus }); // open hat
-    // riser into the next bar when you are flying
-    if (S > 0.5 && i === 8 && bar === 3) noise(t, half, 0.05, { type: 'bandpass', f0: 600, f1: 6000, q: 1.2, out: musicBus, attack: half * 0.9 });
+
+    // chord stabs on the off-beats, a little wider left/right
+    if (!intro && (i === 2 || i === 6 || i === 10 || i === 14)) {
+      chord.forEach((n, k) => osc('square', midi(n + 12), midi(n + 12), t, spb * 0.8, menu ? 0.008 : 0.01, k % 2 ? panR : panL, { attack: 0.003, filter: { type: 'lowpass', freq: 1500 + S * 1500, q: 1 } }));
+    }
+    // soft pad holds the chord under it all
+    if (i === 0) chord.slice(0, 3).forEach((n) => osc('triangle', midi(n), midi(n), t, spb * 15, 0.016, pumpBus, { attack: 0.3 }));
+
+    // the hook: always on the home screen; in a run it plays every other 8 bars so it never nags,
+    // and stays on once you are flat out or the Hunter is right behind you
+    const hookOn = menu || (!intro && (this.loops % 2 === 0 || S > 0.7 || I > 0.7));
+    if (hookOn) {
+      for (const [st, n, len] of HOOK[bar]) if (st === i) pan(midi(n + key), t, spb * Math.max(2.2, len * 1.1), menu ? 0.06 : 0.07, musicBus);
+    } else if (!intro && (i === 0 || i === 8)) { // between hooks: a sparse counter-line one octave down
+      const n = chord[i === 0 ? 2 : 3] + 12; pan(midi(n), t, spb * 3, 0.04, musicBus);
+    }
     // alarm stab when the Hunter is very close
-    if (I > 0.75 && i % 8 === 0) osc('square', midi(81), midi(80), t, spb * 2, 0.02, musicBus, { filter: { type: 'lowpass', freq: 2400 } });
+    if (I > 0.75 && i % 8 === 0) osc('square', midi(81 + key), midi(80 + key), t, spb * 2, 0.018, musicBus, { filter: { type: 'lowpass', freq: 2400 } });
   },
 };
 

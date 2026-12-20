@@ -438,7 +438,7 @@ function startLevel(i) {
   G.demo = false; G.camRX = RX; G.fx = []; G.floats = []; G.shake = 0;
   G.combo = { n: 0, mult: 1, t: 0, best: 1 }; G.bullet = 0; G.cine = 0; G.slow = 1; G.counter = null; G.counterReady = 4; G.lastHero = -99;
   G.strategy = { hunterSpeed: BASE_HUNTER_SPEED[i], aggression: aggressionOf(BASE_HUNTER_SPEED[i]), focus: 'mixed' };
-  G.tipBanner = null;
+  G.tipBanner = null; G.callout = null;
   G.course = new Course(lvl.speed);
   const intro = G.mode === 'online' ? G.net.intro : repairChunk(retrieveChunks({ focus: 'intro', k: 1 })[0], lvl.speed).chunk;
   G.course.addChunk(intro, { index: 0, source: 'library' });
@@ -703,7 +703,7 @@ function smash(r, o) {
   if (G.demo) return;
   G.stats.cleanClears++; addStyle(r, 40, 'Smash');
   r.hunterDist = Math.min(HUNTER_MAX, r.hunterDist + 18);     // debris in his path
-  floatText(cx, o.y1 - 30, L.label, '#ffd36e', true); radioLine('smash', 'hunter');
+  radioLine('smash', 'hunter');
   if (!G.smashTold && !G.quiet) { G.smashTold = true; showToast('Smash! Hunter slowed', 1.4); }
   bumpStreak(r);
   if (navigator.vibrate && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate(25);
@@ -713,7 +713,11 @@ function burst(x, y, color, n = 10, spread = 220, up = 160, size = 3) {
   if (G.fx.length > 260) G.fx.splice(0, n);
   for (let i = 0; i < n; i++) G.fx.push({ x, y, vx: (Math.random() - 0.5) * spread, vy: -Math.random() * up, life: 0.5 + Math.random() * 0.4, max: 0.9, color, size });
 }
-function floatText(x, y, text, color = '#fff', big = false) { if (G.quiet) return; G.floats.push({ x, y, text, color, big, life: 1.1 }); }
+function floatText(x, y, text, color = '#fff', big = false) {
+  if (G.quiet || G.demo || !big) return;
+  if (G.mode === 'duo') { G.floats.push({ x, y, text, color, big, life: 1.1 }); return; } // split screen keeps words by each runner
+  G.callout = { text, color, t: 0 };
+}
 function shake(a) { if (!G.quiet) G.shake = Math.max(G.shake, a); }
 function updateFx(dt) {
   for (const p of G.fx) {
@@ -725,6 +729,8 @@ function updateFx(dt) {
   G.fx = G.fx.filter((p) => p.life > 0);
   for (const f of G.floats) { f.y -= 50 * dt; f.life -= dt; }
   G.floats = G.floats.filter((f) => f.life > 0);
+  for (const k of ['cashPop', 'comboPop', 'dashPop']) if (G[k] > 0) G[k] = Math.max(0, G[k] - dt * 1.6);
+  if (G.callout) { G.callout.t += dt; if (G.callout.t > 1.05) G.callout = null; }
   G.shake = Math.max(0, G.shake - dt * 30);
 }
 
@@ -737,12 +743,11 @@ function addStyle(r, pts, label) {
   const gain = Math.round(pts * C.mult);
   if (gain) { G.score += gain; G.stats.style += gain; }
   C.label = gain ? `${label} +${gain}` : label; C.labelT = 1.4;
-  if (C.mult > before) { floatText(r.x, r.y - 132, `Combo ×${C.mult}`, COLORS.p1, true); play('comboUp', C.mult); }
+  if (C.mult > before) { G.comboPop = 0.5; play('comboUp', C.mult); }
 }
 function breakCombo(r) {
   if (G.quiet) return;
   const C = G.combo;
-  if (C.n >= 4 && !G.demo) floatText(r.x, r.y - 120, 'Combo lost', '#ff8fa3');
   C.n = 0; C.mult = 1; C.t = 0;
 }
 function bulletTime(sec, slow) {
@@ -765,8 +770,8 @@ function resolveCounter(r) {
 function bumpStreak(r) {
   r.streak++; G.stats.bestStreak = Math.max(G.stats.bestStreak, r.streak);
   if (r.streak % STREAK_FOR_CHARGE === 0) {
-    if (r.charges < MAX_CHARGES) { r.charges++; floatText(r.x, r.y - 96, '+1 Dash', COLORS.sodium, true); play('charge'); radioLine('charge', 'driver'); }
-    else { floatText(r.x, r.y - 96, `${r.streak} in a row`, COLORS.sodium, true); play('clean', r.streak); }
+    if (r.charges < MAX_CHARGES) { r.charges++; G.dashPop = 0.6; play('charge'); radioLine('charge', 'driver'); }
+    else play('clean', r.streak);
     return true;
   }
   return false;
@@ -857,7 +862,7 @@ function tutStart(step, x, y) { G.tut.active = { step, x, y, t: 0, wrong: 0 }; p
 function tutFinish(skipped) {
   localStorage.setItem('rg_tut_done', '1');
   const r = G.runners[0];
-  if (r && !skipped) { floatText(r.x + 60, r.y - 150, 'Go go go!', COLORS.sodium, true); play('perfect'); }
+  if (r && !skipped) { floatText(r.x + 60, r.y - 150, 'Go!', COLORS.sodium, true); play('perfect'); }
   G.tut = null;
 }
 // returns true when the input was used up by the tutorial (wrong move while frozen)
@@ -1028,7 +1033,7 @@ function updateRunner(r, dt) {
   r.dashT = Math.max(0, r.dashT - dt);
   if (r.charges < MAX_CHARGES) { // dash refills over time
     r.refill += dt;
-    if (r.refill >= DASH_REFILL) { r.refill = 0; r.charges++; if (!G.demo) { floatText(r.x, r.y - 90, 'Dash ready', COLORS.sodium); play('charge'); } }
+    if (r.refill >= DASH_REFILL) { r.refill = 0; r.charges++; if (!G.demo) { G.dashPop = 0.6; play('charge'); } }
   } else r.refill = 0;
   r.brakeT = Math.max(0, r.brakeT - dt);
   r.rollT = Math.max(0, r.rollT - dt);
@@ -1085,7 +1090,7 @@ function updateRunner(r, dt) {
       if (c.taken || r.x < z.x0 + (z.x1 - z.x0) * c.u) continue;
       c.taken = true; r.loot++; G.stats.loot++;
       if (G.mode === 'solo' && !G.demo) G.score += 50;
-      floatText(r.x, cy + 10, '+50', COLORS.cash); play('coin'); addStyle(r, 0, 'Cash');
+      G.cashPop = 0.35; play('coin'); addStyle(r, 0, 'Cash');
     }
     if (r.x >= z.x1 - 2) { r.zip = null; r.vy = 0; r.jumpKind = 'fall'; r.airT = 0; }
   } else {
@@ -1098,7 +1103,7 @@ function updateRunner(r, dt) {
       if (reach < 95 && (r.onGround || reach < 75)) { // a near miss: grab the ledge instead of falling
         r.climb = { t: 0, fromY: r.y, toY: front.top, x: r.x, wallX: front.x };
         r.onGround = false; r.vy = 0; r.flipT = -1; r.flips = 0; r.slideT = 0;
-        if (r.wallT <= 0) { G.stats.hits.gap++; G.stats.recent.gap++; r.wallT = 0.6; r.streak = 0; breakCombo(r); if (!G.demo) floatText(r.x, r.y - 112, 'Jump earlier!', '#ff8fa3', true); }
+        if (r.wallT <= 0) { G.stats.hits.gap++; G.stats.recent.gap++; r.wallT = 0.6; r.streak = 0; breakCombo(r); if (!G.demo && !HINTS.wall) { HINTS.wall = true; floatText(r.x, r.y - 112, 'Jump earlier', '#ff8fa3', true); } }
         play('climb');
       }
     }
@@ -1113,13 +1118,12 @@ function updateRunner(r, dt) {
     if (cy > r.y - ZIP_HANG - 24 && cy < r.y - 14) {
       r.zip = za; za.used = !G.demo; r.vy = 0; r.flipT = -1; r.flips = 0; r.hero = false; r.heroArm = false; if (!G.quiet) G.bullet = 0;
       G.stats.zips++; play('zip'); addStyle(r, 40, 'Zipline');
-      if (!G.demo) floatText(r.x + 30, r.y - 110, 'Zipline!', COLORS.p1, true);
     }
   }
   if (r.heroArm && !r.onGround && r.vy > -420) {
     r.heroArm = false; r.hero = true; G.stats.heroLeaps++;
     bulletTime(0.8, 0.28);
-    floatText(r.x + 40, r.y - 120, 'Slow-mo! Tap to flip', COLORS.p1, true);
+    if ((HINTS.heroFlip = (HINTS.heroFlip || 0) + 1) <= 2) floatText(r.x + 40, r.y - 120, 'Tap to flip!', COLORS.p1, true);
   }
   const roof = C.roofAt(r.x);
   if (r.climb || r.zip) { /* hands on the ledge or the cable */ }
@@ -1175,9 +1179,9 @@ function updateRunner(r, dt) {
       // cleared cleanly: build a streak; every 3 in a row earns a dash charge
       if (!r.hit.has(o.id) && !r.passed.has(o.id) && o.x + o.w < r.x - 12) {
         r.passed.add(o.id); G.stats.cleanClears++;
-        if (o.timedBy === r.i && !G.demo) { addStyle(r, 25, 'Cradle timed'); floatText(o.x + o.w / 2, o.y1 - 30, 'Timed it!', '#7dff9a', true); play('perfect'); bumpStreak(r); continue; }
+        if (o.timedBy === r.i && !G.demo) { addStyle(r, 25, 'Cradle timed'); play('perfect'); bumpStreak(r); continue; }
         addStyle(r, 5, OBSTACLE_TYPES[o.type].kind === 'slide' ? 'Slide' : r.jumpKind === 'vault' ? 'Vault' : r.jumpKind === 'kong' ? 'Dive vault' : 'Clean');
-        if (!bumpStreak(r)) { floatText(o.x + o.w / 2, o.y1 - 14, r.jumpKind === 'vault' ? 'Vault' : r.jumpKind === 'kong' && !r.onGround ? 'Dive' : 'Nice', '#ffffffcc'); play('clean', r.streak); }
+        if (!bumpStreak(r)) play('clean', r.streak);
         if (r.perfectId === o.id) { r.perfectId = null; G.stats.perfects++; addStyle(r, 30, 'Perfect'); floatText(o.x + o.w / 2, o.y1 - 40, 'Perfect!', COLORS.ice, true); play('perfect'); radioLine('perfect', 'driver'); }
         if (r.streak === 6 || r.streak === 12) radioLine('streak', 'driver');
       }
@@ -1187,7 +1191,7 @@ function updateRunner(r, dt) {
       if (it.x < r.x - 40) { if (it.type === 'loot' && !it.missed) { it.missed = true; G.stats.lootMissed++; } continue; }
       if (Math.abs(it.x - r.x) < 28 && it.y > r.y - h - 24 && it.y < r.y + 12) {
         r.taken.add(it.id);
-        if (it.type === 'loot') { r.loot++; G.stats.loot++; if (G.mode === 'solo' && !G.demo) G.score += 50; floatText(it.x, it.y - 18, '+50', COLORS.cash); burst(it.x, it.y, '#f5c542', 8, 160, 120, 2.5); play('coin'); addStyle(r, 0, 'Cash'); }
+        if (it.type === 'loot') { r.loot++; G.stats.loot++; if (G.mode === 'solo' && !G.demo) G.score += 50; G.cashPop = 0.35; burst(it.x, it.y, '#f5c542', 8, 160, 120, 2.5); play('coin'); addStyle(r, 0, 'Cash'); }
         else { r.hunterDist = Math.min(HUNTER_MAX, r.hunterDist + 120); showToast('💨 Smoke bomb! The Hunter lost sight of you.', 2); }
       }
     }
@@ -1212,7 +1216,7 @@ function updateRunner(r, dt) {
     if (r.hunterDist < 45) r.inDanger = true;
     else if (r.inDanger && r.hunterDist > 90) {
       r.inDanger = false; G.stats.closeCalls++; addStyle(r, 50, 'Close call');
-      floatText(r.x, r.y - 110, 'Close call!', COLORS.hunter, true); play('closeCall'); radioLine('close', 'hunter');
+      play('closeCall'); radioLine('close', 'hunter');
     }
     const danger = 1 - clamp(r.hunterDist / HUNTER_MAX, 0, 1);
     if (!G.quiet) Music.setIntensity((danger - 0.3) / 0.6);
@@ -1240,14 +1244,14 @@ function land(r, impact) {
   }
   if (sloppy) {
     r.flips = 0; r.stumbleT = 0.4; r.streak = 0; r.hunterDist -= 18; breakCombo(r); if (r.hero) { r.hero = false; G.bullet = 0; }
-    floatText(r.x, r.y - 90, 'Sloppy!', '#ff8fa3', true); play('sloppy'); shake(5);
+    play('sloppy'); shake(5);
     return;
   }
   if (r.flips > 0) {
     const n = Math.min(r.flips, 2), pts = TRICK_POINTS[n] * (r.hero ? 2 : 1);
     G.stats.tricks += n;
     addStyle(r, pts, n === 2 ? 'Double flip' : 'Flip');
-    floatText(r.x, r.y - 100, `${n === 2 ? 'Double flip' : 'Flip'}${r.hero ? ' x2' : ''}`, COLORS.sodium, true);
+    if (n === 2 || r.hero) floatText(r.x, r.y - 100, n === 2 ? 'Double flip!' : 'Flip!', COLORS.sodium, true);
     play('trick', n); burst(r.x, r.y - 20, COLORS.sodium, 14, 240, 160, 3);
     bumpStreak(r);
     if (n === 2) radioLine('perfect', 'driver');
@@ -1363,7 +1367,7 @@ function rampSpeed(dt) {
   const step = Math.floor((m - 1) / 0.1 + 0.02); // 1 = +10%, 2 = +20%, 3 = +30%
   if (step > (G.speedStep || 0)) {
     G.speedStep = step;
-    if (G.screen === 'play' && !G.spectate) { floatText(r.x + 40, r.y - 95, 'Speed up!', COLORS.sodium, true); play('speedUp'); }
+    if (G.screen === 'play' && !G.spectate) { floatText(r.x + 40, r.y - 95, 'Faster!', COLORS.sodium, true); play('speedUp'); }
   }
 }
 
@@ -1665,6 +1669,21 @@ function drawCallout(f, sx, sy) {
   ctx.restore();
 }
 
+// The one callout on screen: just under the progress bar, pops in, holds, and fades.
+function drawCalloutFixed() {
+  const c = G.callout;
+  if (!c || G.toast?.alert) return;
+  const t = c.t, pop = t < 0.09 ? 0.4 + t / 0.09 * 0.8 : t < 0.18 ? 1.2 - (t - 0.09) / 0.09 * 0.2 : 1;
+  ctx.save();
+  ctx.translate(W / 2, H * 0.31 - Math.max(0, t - 0.7) * 30); ctx.scale(pop, pop); ctx.rotate(-0.03);
+  ctx.globalAlpha = clamp((1.05 - t) * 4, 0, 1);
+  ctx.font = `40px ${GAMEFONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  const text = c.text.toUpperCase();
+  ctx.lineWidth = 10; ctx.strokeStyle = '#140f22'; ctx.strokeText(text, 0, 0);
+  ctx.fillStyle = c.color; ctx.fillText(text, 0, 0);
+  ctx.restore();
+}
+
 function drawZip(z, camX, r) {
   const x0 = z.x0 - camX, x1 = z.x1 - camX;
   ctx.fillStyle = '#1c1538';
@@ -1954,18 +1973,19 @@ function drawHUD() {
     // score + cash (right, clear of the pause button)
     ctx.textAlign = 'right'; ctx.font = `34px ${GAMEFONT}`; ctx.fillStyle = '#fff';
     ctx.fillText(Math.floor(G.score).toString(), W - HUD_R, 40);
-    ctx.font = `15px ${GAMEFONT}`; ctx.fillStyle = COLORS.cash;
-    ctx.fillText(`₹ ${r.loot}`, W - HUD_R, 60);
+    const cp = 1 + (G.cashPop || 0) * 0.9;
+    ctx.save(); ctx.translate(W - HUD_R, 60); ctx.scale(cp, cp);
+    ctx.font = `17px ${GAMEFONT}`; ctx.fillStyle = COLORS.cash; ctx.fillText(`₹ ${r.loot}`, 0, 0); ctx.restore();
     }
     const Cb = G.combo;
     if (Cb.n > 0 && Cb.mult >= 2) {   // only once a real combo is going
       const cx = W - HUD_R, cy = 96;
+      const zp = 1 + (G.comboPop || 0) * 0.8;
+      ctx.save(); ctx.translate(cx, cy); ctx.scale(zp, zp);
       ctx.font = `32px ${GAMEFONT}`; ctx.fillStyle = Cb.mult >= 3 ? COLORS.sodium : '#fff';
-      ctx.fillText(`×${Cb.mult}`, cx, cy);
+      ctx.fillText(`×${Cb.mult}`, 0, 0); ctx.restore();
       ctx.fillStyle = '#100e14aa'; roundRect(cx - 120, cy + 8, 120, 5, 2.5); ctx.fill();
       ctx.fillStyle = Cb.mult >= 3 ? COLORS.sodium : COLORS.p1; roundRect(cx - 120, cy + 8, Math.max(5, 120 * Cb.t / COMBO_T), 5, 2.5); ctx.fill();
-      ctx.font = `13px ${GAMEFONT}`; ctx.fillStyle = '#f6eedf';
-      if (Cb.labelT > 0) ctx.fillText(Cb.label.toUpperCase(), cx - 50, cy - 4);
     }
     drawProgress(W / 2 - 120, 20, 240, progressOf(r), r.color);
     for (const o of G.runners) { // rivals as dots on the same bar
@@ -1976,7 +1996,6 @@ function drawHUD() {
       ctx.globalAlpha = 1;
     }
     drawDashButton(r);
-    if (r.streak >= 3) { ctx.fillStyle = COLORS.sodium; ctx.font = `16px ${GAMEFONT}`; ctx.textAlign = 'left'; ctx.fillText(`${r.streak} IN A ROW`, 16, H - 46); }
   } else {
     G.runners.forEach((r, i) => {
       const top = i * (H / 2);
@@ -2046,6 +2065,7 @@ const dashBtn = () => ({ x: W - Math.max(70, hudRight() + 20), y: H - 74, r: 34 
 function drawDashButton(r) {
   const b = dashBtn(), TAU = Math.PI * 2, ready = r.charges > 0, on = r.dashT > 0;
   ctx.save();
+  const dp = 1 + (G.dashPop || 0) * 0.35; ctx.translate(b.x, b.y); ctx.scale(dp, dp); ctx.translate(-b.x, -b.y);
   ctx.fillStyle = on ? 'rgba(139,233,255,0.35)' : 'rgba(20,15,34,0.72)';
   ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU); ctx.fill();
   ctx.lineWidth = 3; ctx.strokeStyle = ready ? COLORS.sodium : 'rgba(255,255,255,0.2)'; ctx.stroke();
@@ -2163,7 +2183,7 @@ function render() {
   }
   if (G.screen === 'play' && !G.demo && G.atm) { // announce the change of sky as the night goes on
     const SKY_LINES = { Evening: 'Night falls', Night: 'Midnight', Storm: 'Storm!', 'Before dawn': 'Rain easing', Dawn: 'Dawn', Morning: 'Sunrise! Almost there' };
-    if (G.skyName && G.atm.name !== G.skyName && SKY_LINES[G.atm.name]) { const r0 = me(); floatText(r0.x + 120, r0.y - 170, SKY_LINES[G.atm.name], '#ffe3b8', true); }
+    
     G.skyName = G.atm.name;
   } else if (G.screen !== 'play') G.skyName = null;
   drawVignette(ctx, W, 0.5);
@@ -2172,7 +2192,7 @@ function render() {
   if (G.course && !G.demo && G.screen !== 'menu' && !G.fin) {
     drawHUD();
     drawTutorial();
-    if (!G.tut?.active) { drawToast(); drawTip(); }
+    if (!G.tut?.active) { drawCalloutFixed(); drawToast(); drawTip(); }
   }
   if (G.course && !G.demo && G.mode !== 'duo' && !G.spectate && ['play', 'countdown'].includes(G.screen)) {
     const danger = 1 - clamp(me().hunterDist / HUNTER_MAX, 0, 1);
@@ -2385,14 +2405,15 @@ const TICKER = [
 (function ticker() {
   const el = $('tickerText');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let line = 0, ch = 0, hold = 0;
+  // one whole line at a time, swapped with a quick fade (no typing effect)
+  let line = 0;
+  el.style.transition = reduce ? 'none' : 'opacity .3s'; el.textContent = TICKER[0];
   setInterval(() => {
     if (G.screen !== 'menu') return;
-    const text = TICKER[line];
-    if (reduce) { el.textContent = text; if (++hold > 80) { hold = 0; line = (line + 1) % TICKER.length; } return; }
-    if (ch < text.length) { el.textContent = text.slice(0, ++ch); return; }
-    if (++hold > 60) { hold = 0; ch = 0; line = (line + 1) % TICKER.length; }
-  }, 55);
+    line = (line + 1) % TICKER.length;
+    el.style.opacity = '0';
+    setTimeout(() => { el.textContent = TICKER[line]; el.style.opacity = '1'; }, 300);
+  }, 4800);
 }());
 
 // First touch anywhere turns the sound on (browsers block audio until then).

@@ -755,3 +755,5 @@ h3 { color: var(--muted); font-size: 14px; margin-top: 18px; }
 #mpSheet .card .mp-split .btn, #mpSheet .card section .btn { min-height: 44px; border-radius: 14px; border: 0; font: 400 18px var(--game); text-transform: uppercase; color: #fff; background: linear-gradient(180deg, #5a4a96, #3b2d6b); box-shadow: 0 4px 0 var(--edge), inset 0 2px 0 rgba(255,255,255,.18); }
 #mpSheet .card .mp-split .btn.go, #mpSheet .card section .btn.go { color: #3a1d00; background: linear-gradient(180deg, #ffe066, #ffa726); box-shadow: 0 5px 0 #b35a00, inset 0 3px 0 rgba(255,255,255,.5); }
 #mpSheet .card h3 { font: 400 18px var(--game); text-transform: uppercase; color: #ffd24a; }
+/* home radio line: no typing cursor, just the words */
+.gm-radio #tickerText::after { content: none; }

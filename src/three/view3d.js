@@ -47,7 +47,7 @@ export class View3D {
     if (li !== this.theme) { W.setTheme(li); this.theme = li; this.course = null; }
     const C = G.course;
     if (C !== this.course) {
-      W.clear(); this.course = C; this.nb = 0; this.obs = []; this.items = []; this.coins = []; this.zips = new Set(); this.heliB = null;
+      W.clear(); this.course = C; this.seen = new WeakSet(); this.obs = []; this.items = []; this.coins = []; this.zips = new Set(); this.heliB = null;
       for (const a of this.actors.values()) a.resetTrail();
       for (const r of G.runners || []) r._c3 = null;
     }
@@ -68,8 +68,10 @@ export class View3D {
 
   syncCourse(G, C) {
     const W = this.world;
-    for (; this.nb < C.buildings.length; this.nb++) {
-      const b = C.buildings[this.nb];
+    // track each building itself, not its index: the home-screen chase trims old buildings off the front
+    for (const b of C.buildings) {
+      if (this.seen.has(b)) continue;
+      this.seen.add(b);
       W.addBuilding({ x0: b.x, x1: b.x + b.w, top: Y(b.top), finale: !!b.finale }, b.seed);
       for (const o of b.obs) {
         const t = OBSTACLE_TYPES[o.type] || {};

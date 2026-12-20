@@ -401,6 +401,13 @@ export const OUTFITS = {
     shoe: '#1d1a24', shoeFar: '#141119', accent: '#ff3b5c', sole: '#0b0910', coat: true, cap: '#151019', hair: '#1a1210', rim: 'rgba(255,120,140,0.5)' },
 };
 
+// Rival thieves: same build, their own hoodie colour so you can tell who is who in a race.
+const hoodie = (top, topFar, topShade, rim) => ({ ...OUTFITS.runner, top, topFar, topShade, rim });
+OUTFITS.p2 = hoodie('#e8892e', '#b86a20', '#8f5218', 'rgba(255,200,140,0.55)');
+OUTFITS.p3 = hoodie('#3fb36c', '#2e8a53', '#236b40', 'rgba(160,255,200,0.5)');
+OUTFITS.p4 = hoodie('#b45ad0', '#8d43a6', '#6d3482', 'rgba(240,170,255,0.5)');
+OUTFITS.bot = { ...hoodie('#5d6578', '#474e5e', '#383e4b', 'rgba(200,220,255,0.5)'), accent: '#ffd23a', shoe: '#2a2e38', shoeFar: '#1f222a' };
+
 // Light comes from the moon/sun, up and behind the camera on the left. LIGHT is in the
 // character's local space (it flips with the direction they face), set at the start of each draw.
 let LIGHT = [-0.5, -0.86];

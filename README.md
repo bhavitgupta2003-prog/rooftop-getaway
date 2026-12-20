@@ -20,7 +20,8 @@ Import the folder as a project (Framework preset: **Other**), add `ANTHROPIC_API
 |---|---|
 | Concept | Heist getaway across rooftops |
 | Objective | Reach the escape helicopter |
-| Player mode | Human vs AI: you are the thief, the AI controls the Hunter |
+| Player mode | Human vs AI: you are the thief, the AI controls the Hunter. Multiplayer: race a bot (Rookie, Pro or Legend), split screen for two on one device, or an online room for up to 4 friends |
+| Online rooms | One player creates a room and shares the 4-letter code or invite link (`?room=CODE`). Browsers connect directly over WebRTC (PeerJS, vendored in `vendor/`, MIT licence), so no game server is needed on Vercel; PeerJS's free public broker only introduces the players and its relays carry the race when two phones cannot connect directly. The host's game builds the course with the AI Hunter and sends each section to the others, so everyone runs the same rooftops; each phone sends its runner's position 15 times a second (`src/net.js`) |
 | Levels | Three different worlds: Old City Bazaar (sunset, domes, laundry, kites) → Glass Tower District (night, glass skyscrapers, helipads, traffic below) → Storm Harbour (rain, stacked shipping containers over the sea, cranes, lighthouse). Each is faster with more sections and a faster Hunter |
 | Lives | 3; falling or getting grabbed costs one, you restart from the last checkpoint |
 | Scoring | 1 per metre + 50 per cash bag + 500 for escaping + 100 per life left + time bonus |

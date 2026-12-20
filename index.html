@@ -33,6 +33,10 @@
           <button class="btn go" data-action="solo">Start the getaway</button>
           <button class="btn ghost" data-action="howto">How to play</button>
         </div>
+        <div class="cta modes">
+          <button class="btn ghost" data-action="botMenu"><span class="m-ico" aria-hidden="true">◎</span>Race a bot</button>
+          <button class="btn ghost" data-action="friendsMenu"><span class="m-ico" aria-hidden="true">⇄</span>Play with friends</button>
+        </div>
         <p class="best">Best score <b id="bestScore">0</b></p>
       </section>
 
@@ -77,12 +81,18 @@
             <li><b>Parkour:</b> you vault crates, dive over barriers, climb ledges you jump short of, and roll out of big drops on your own. Tap jump again in mid-air to flip (+25), or twice for a double flip (+75). Finish the spin before you land or you stumble.</li>
             <li><b>Score:</b> 1 per metre, 50 per cash bag, 500 for escaping, 100 for each life left, plus a time bonus that drops every second.</li>
             <li><b>Levels:</b> clear one to unlock the next. Replay any unlocked level to beat your best.</li>
+            <li><b>Multiplayer:</b> race a bot (Rookie, Pro or Legend), play split screen with a friend on one device, or create an online room and share the 4-letter code with up to 3 friends. First to the helicopter wins.</li>
             <li><b>The AI Hunter:</b> after each section he studies your mistakes, picks the next rooftops to test them, sets his speed and radios you a taunt. Your driver radios a tip.</li>
           </ul>
         </div>
         <div class="howto-actions"><button class="btn ghost" data-action="replayTutorial">Replay tutorial</button>
         <button class="btn go" data-action="closeHowto">Got it</button></div>
       </div>
+    </div>
+
+    <!-- Multiplayer: race a bot, split screen, online rooms -->
+    <div id="mpSheet" class="overlay hidden">
+      <div class="card mp-card" id="mpCard" role="dialog" aria-modal="true" aria-label="Multiplayer"></div>
     </div>
 
     <!-- Level briefing -->

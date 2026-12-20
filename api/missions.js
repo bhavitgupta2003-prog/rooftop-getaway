@@ -9,9 +9,9 @@
 //  5a.            Whole reply falls back to the rule-based picks if there is no key, an error, or no reply in 5 s.
 
 import Anthropic from '@anthropic-ai/sdk';
+import { claudeConnection, claudeKey } from '../shared/claude-connection.js';
 import { profileSituations, retrieveMissions, ruleMissions, fairTarget } from '../shared/missions.js';
 
-const MODEL = process.env.HUNTER_MODEL || 'claude-haiku-5-5';
 const AI_TIMEOUT_MS = 5000; // missions are set on the home screen, so there is a little more time than mid-run
 const MAX_WHY = 80;
 const BLOCKED = /\b(kill|die|dead|blood|stupid|idiot|hate|damn|hell|shit|fuck|bitch|ass)\b/i;
@@ -83,23 +83,38 @@ const REPLY_SCHEMA = {
   additionalProperties: false,
 };
 
-let client = null;
+let conn;            // created on first use: { client, model, via }
+let plainJSON = false; // set if the provider refuses schema-constrained output; the prompt still asks for JSON
 async function callClaude(system, user) {
-  client ??= new Anthropic({ maxRetries: 0, timeout: AI_TIMEOUT_MS });
+  // One retry-free attempt with a hard timeout: the game falls back to rules instead of waiting.
+  conn ??= claudeConnection(AI_TIMEOUT_MS);
+  const ask = () => conn.client.messages.create({
+    model: conn.model,
+    max_tokens: 1024, // Haiku 5.5 thinks by default and thinking counts toward max_tokens
+    // Low effort keeps each decision fast and cheap; the schema keeps the reply valid JSON.
+    // (No temperature: Haiku 5.5 rejects non-default sampling.)
+    output_config: plainJSON ? { effort: 'low' } : { effort: 'low', format: { type: 'json_schema', schema: REPLY_SCHEMA } },
+    system,
+    messages: [{ role: 'user', content: user }],
+  });
   try {
-    const msg = await client.messages.create({
-      model: MODEL,
-      max_tokens: 1024, // Haiku 5.5 thinks by default and thinking counts toward max_tokens
-      output_config: { effort: 'low', format: { type: 'json_schema', schema: REPLY_SCHEMA } }, // no temperature: Haiku 5.5 rejects it
-      system,
-      messages: [{ role: 'user', content: user }],
-    });
+    let msg;
+    try {
+      msg = await ask();
+    } catch (err) {
+      // Through OpenRouter, fall back once to prompt-only JSON if the schema option is not accepted.
+      if (conn.via !== 'openrouter' || plainJSON || !(err instanceof Anthropic.BadRequestError)) throw err;
+      plainJSON = true;
+      msg = await ask();
+    }
     if (msg.stop_reason === 'refusal') throw new Error('model declined the request');
     if (msg.stop_reason === 'max_tokens') throw new Error('reply cut off at max_tokens');
+    // Read blocks by type: a reply can start with a thinking block before the text.
     return msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
   } catch (err) {
     if (err instanceof Anthropic.APIConnectionTimeoutError) throw new Error(`slower than ${AI_TIMEOUT_MS / 1000}s`);
-    if (err instanceof Anthropic.AuthenticationError) throw new Error('API key rejected');
+    if (err instanceof Anthropic.AuthenticationError) throw new Error(`API key rejected by ${conn.via === 'openrouter' ? 'OpenRouter' : 'Anthropic'}`);
+    if (err instanceof Anthropic.PermissionDeniedError) throw new Error('key has no access to this model, or no credit left');
     if (err instanceof Anthropic.RateLimitError) throw new Error('rate limited');
     if (err instanceof Anthropic.APIError) throw new Error(`Claude API ${err.status ?? ''}: ${String(err.message).slice(0, 160)}`);
     throw err;
@@ -144,8 +159,8 @@ export default async function handler(req, res) {
   const rules = ruleMissions(input.profile, { unlocked: input.unlocked, exclude: input.exclude });
   const base = { situations, retrieved: pool.map((m) => m.id) };
 
-  if (!process.env.ANTHROPIC_API_KEY) {
-    return res.status(200).json({ ...base, source: 'rules', model: null, missions: rules, summary: '', note: 'ANTHROPIC_API_KEY not set', validator: { errors: [] }, ms: Date.now() - t0 });
+  if (!claudeKey()) {
+    return res.status(200).json({ ...base, source: 'rules', model: null, missions: rules, summary: '', note: 'No Claude key set (ANTHROPIC_API_KEY or OPENROUTER_API_KEY)', validator: { errors: [] }, ms: Date.now() - t0 });
   }
   try {
     const { system, user } = buildPrompt(input, situations, pool);
@@ -153,7 +168,7 @@ export default async function handler(req, res) {
     const a = text.indexOf('{'), b = text.lastIndexOf('}');
     if (a < 0 || b <= a) throw new Error('no JSON in reply');
     const { missions, summary, errors } = validateMissions(JSON.parse(text.slice(a, b + 1)), input, pool, rules);
-    return res.status(200).json({ ...base, source: 'claude', model: MODEL, missions, summary, validator: { errors }, ms: Date.now() - t0 });
+    return res.status(200).json({ ...base, source: 'claude', model: conn.model, via: conn.via, missions, summary, validator: { errors }, ms: Date.now() - t0 });
   } catch (err) {
     return res.status(200).json({ ...base, source: 'rules', model: null, missions: rules, summary: '', note: `Claude unavailable: ${err.message}`, validator: { errors: [] }, ms: Date.now() - t0 });
   }

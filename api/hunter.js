@@ -178,7 +178,7 @@ async function callClaude(system, user) {
     if (err instanceof Anthropic.AuthenticationError) throw new Error(`API key rejected by ${conn.via === 'openrouter' ? 'OpenRouter' : 'Anthropic'}`);
     if (err instanceof Anthropic.PermissionDeniedError) throw new Error('key has no access to this model, or no credit left');
     if (err instanceof Anthropic.RateLimitError) throw new Error('rate limited');
-    if (err instanceof Anthropic.APIError) throw new Error(`Claude API ${err.status ?? ''}: ${String(err.message).slice(0, 160)}`);
+    if (err instanceof Anthropic.APIError) throw new Error(`Claude API ${err.status ?? ''}: ${String(err.message).slice(0, 600)}`);
     throw err;
   }
 }

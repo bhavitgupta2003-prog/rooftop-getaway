@@ -15,7 +15,7 @@ const Y = (y) => Y0 - y;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 // hoodie colour per seat, matching the 2D outfits in src/rig.js
-const HOODIES = { runner: '#25b6d9', p2: '#e8892e', p3: '#3fb36c', p4: '#b45ad0', bot: '#5d6578' };
+const HOODIES = { runner: '#25b6d9', p2: '#e8892e', p3: '#3fb36c', p4: '#b45ad0', bot: '#5d6578', gold: '#e8b923' };
 function lookFor(outfit) {
   if (outfit === 'hunter') return LOOKS.hunter;
   const top = HOODIES[outfit] || HOODIES.runner;

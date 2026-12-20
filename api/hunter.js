@@ -50,6 +50,7 @@ function sanitize(body) {
       hits: hitsOf(s.hits), recentHits: hitsOf(s.recentHits),
       jumps: n(s.jumps), avgJumpLead: s.avgJumpLead == null ? null : n(s.avgJumpLead),
       slides: n(s.slides), loot: n(s.loot), lootMissed: n(s.lootMissed), catches: n(s.catches), livesLeft: n(s.livesLeft, 3),
+      gear: clamp(Math.round(n(s.gear)), 0, 9), // shop upgrades the player owns (shared/shop.js gearOf)
     },
     // Earlier levels from THIS session only (not saved between sessions).
     history: (Array.isArray(body?.history) ? body.history : []).slice(-5).map((h) => ({
@@ -90,7 +91,8 @@ function memoryNoteFrom(history) {
 function ruleBased(input, profile, sections, tips) {
   const section = sections[0]; // best tag match (the last 2 sections used are already excluded)
   const [lo, hi] = SPEED_BAND[input.level];
-  const hunterSpeed = clamp(BASE_SPEED[input.level] + (profile.struggling ? -1 : 1), lo, hi);
+  // better-equipped players (shop upgrades) get a slightly harder chase: +1 per 3 gear
+  const hunterSpeed = clamp(BASE_SPEED[input.level] + (profile.struggling ? -1 : 1) + Math.floor(input.stats.gear / 3), lo, hi);
   const taunt = profile.timing === 'early' || profile.timing === 'late' ? pick(TAUNTS[profile.timing]) : pick(TAUNTS[profile.weakness]);
   const tip = tips[0] || tipById('t13');
   return { sectionId: section.id, hunterSpeed, focusSkill: profile.weakness, taunt, tipId: tip.id, tip: tip.text };
@@ -105,6 +107,7 @@ The player is a thief who runs right automatically across city rooftops. They JU
 After each rooftop section you decide what happens next:
 1. sectionId: pick the next section. You MUST choose one of the section IDs you are given. Pick the one that best tests the player's weakest skill while staying fair.
 2. hunterSpeed: an integer from ${lo} to ${hi} (level ${input.level} of 3). Chase harder when the player runs clean, ease off a little when they are struggling.
+   "gear" (0-9) counts the shop upgrades the player bought (more dash charges, faster dash refill, cash magnet, a second chance). Better gear means they can take a harder chase: about one step faster for every 3 gear, still inside the range.
 3. focusSkill: the skill you are targeting: "jump", "slide", "gap" or "mixed".
 4. taunt: one line the Hunter radios to the player, in character, about their habits. Max ${MAX_TEXT} characters. Family-friendly: no swearing, no violence.
 5. tipId and tip: choose one of the tips you are given (tipId) and rewrite it in your own words as friendly advice to the player. Keep its meaning. Max ${MAX_TEXT} characters.

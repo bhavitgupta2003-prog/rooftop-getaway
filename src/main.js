@@ -8,6 +8,7 @@ import { retrieveTips, situationsFrom } from '../shared/tips.js';
 import { missionById, missionText, progressOf as missionProgress, ruleMissions } from '../shared/missions.js';
 import { repairChunk, maxGap, PHYS, OBSTACLE_TYPES } from '../shared/validate.js';
 import { Room, cleanCode } from './net.js';
+import { SHOP, OUTFITS as SHOP_OUTFITS, perksFrom, gearOf, nextCost, itemById } from '../shared/shop.js';
 
 // ---------------------------------------------------------------- setup
 // Logical resolution: 540 high; the width grows with wide phone screens (up to 1280) so there are no black bars.
@@ -231,6 +232,7 @@ function newRunner(i, color, lives) {
     rig: new Rig(), hrig: new Rig(), hPrevY: null, hVy: 0, hAirT: 0, path: [], jumpKind: 'jump', airT: 0, airPhase: 0,
     flipT: -1, flips: 0, rollT: 0, landT: 0, climb: null, demoFlip: false,
     zip: null, lastRoof: null, hero: false, heroArm: false, kickT: 0, knockV: 0, hStunT: 0,
+    maxCharges: MAX_CHARGES, refillT: DASH_REFILL, magnet: 0, magnetUp: 0, shield: 0, // shop upgrades (solo only)
   };
 }
 
@@ -245,6 +247,7 @@ function statSummary() {
     avgJumpLead: s.leadN ? Math.round(s.leadSum / s.leadN) : null,
     slides: s.slides, loot: s.loot, lootMissed: s.lootMissed, catches: s.catches,
     livesLeft: G.mode === 'duo' ? Math.min(...G.runners.map((r) => r.lives)) : me().lives,
+    gear: G.mode === 'solo' ? gearOf(shopState().upg) : 0, // shop upgrades: the Hunter chases a better-equipped player harder
   };
   s.recent = { crate: 0, barrier: 0, sign: 0, gap: 0 };
   return out;
@@ -417,7 +420,7 @@ function startGame(mode, levelIdx) {
   G.mode = mode;
   if (mode !== 'online') G.me = 0;
   G.score = 0;
-  G.lives = 3;
+  G.lives = mode === 'solo' ? startingLives() : 3;
   startLevel(levelIdx);
 }
 
@@ -485,8 +488,31 @@ function startLevel(i) {
 const me = () => G.runners[G.me || 0];
 const isGuest = () => G.mode === 'online' && !room?.isHost;
 
+// ---------------------------------------------------------------- shop (shared/shop.js)
+// Cash buys permanent upgrades, extra lives and outfits. Upgrades work in solo runs only, so races stay fair.
+const SHOP_KEY = 'rg_shop';
+function shopState() {
+  const s = store.get(SHOP_KEY, {});
+  return { upg: { ...(s.upg || {}) }, lives: s.lives || 0, outfits: s.outfits?.length ? s.outfits : ['runner'], equip: s.equip || 'runner' };
+}
+const saveShop = (s) => store.set(SHOP_KEY, s);
+const totalStars = () => Object.values(store.get('rg_stars', {})).reduce((a, b) => a + b, 0);
+// Lives for a new solo run: 3, or 4 when an extra life is in the bag (used up here).
+function startingLives() {
+  const s = shopState();
+  if (s.lives > 0) { s.lives--; saveShop(s); G.usedExtraLife = true; return 4; }
+  G.usedExtraLife = false; return 3;
+}
+function equipRunner(r) {
+  const s = shopState(), p = perksFrom(s.upg);
+  Object.assign(r, { maxCharges: p.maxCharges, refillT: p.refill, magnet: p.magnet, magnetUp: p.magnetUp, shield: p.shield });
+  r.charges = Math.min(r.charges, r.maxCharges);
+  if (SHOP_OUTFITS.some((o) => o.id === s.equip) && s.outfits.includes(s.equip)) r.outfit = s.equip;
+  return r;
+}
+
 function makeRunners() {
-  if (G.mode === 'solo') return [newRunner(0, COLORS.p1, G.lives)];
+  if (G.mode === 'solo') return [equipRunner(newRunner(0, COLORS.p1, G.lives))];
   if (G.mode === 'duo') { const rs = [newRunner(0, COLORS.p1, 3), newRunner(1, COLORS.p2, 3)]; rs[1].x = 60; return rs; }
   if (G.mode === 'bot') {
     const you = newRunner(0, COLORS.p1, 3), bot = newRunner(1, '#c9d2e6', 3);
@@ -649,7 +675,7 @@ function finishSolo(escaped) {
   stars.forEach((on, k) => on && setTimeout(() => play('clean', 3 + k), 200 + k * 320));
   Music.play('menu');
   if (!escaped) play('lose');
-  const retry = () => { G.score = G.levelStartScore; G.lives = 3; startLevel(G.levelIdx); };
+  const retry = () => { G.score = G.levelStartScore; G.lives = startingLives(); startLevel(G.levelIdx); };
   const btns = [[ICON_HOME, 'gm-sq', toMenu, 'Home']];
   if (escaped) btns.push([ICON_RETRY, 'gm-sq', retry, 'Play this stage again']);
   if (escaped && !last) btns.push(['Next', 'go', () => startLevel(G.levelIdx + 1)]);
@@ -891,7 +917,7 @@ function resolveCounter(r) {
 function bumpStreak(r) {
   r.streak++; G.stats.bestStreak = Math.max(G.stats.bestStreak, r.streak);
   if (r.streak % STREAK_FOR_CHARGE === 0) {
-    if (r.charges < MAX_CHARGES) { r.charges++; G.dashPop = 0.6; play('charge'); radioLine('charge', 'driver'); }
+    if (r.charges < r.maxCharges) { r.charges++; G.dashPop = 0.6; play('charge'); radioLine('charge', 'driver'); }
     else play('clean', r.streak);
     return true;
   }
@@ -1090,7 +1116,7 @@ function act(p, action) {
     r.jumpBuf = 0.14;
   }
   else if (action === 'dash') {
-    if (r.charges <= 0 || r.dashT > 0) { if (r.charges <= 0) floatText(r.x, r.y - 80, `Dash in ${Math.ceil(DASH_REFILL - r.refill)}s`, '#ffffffaa'); return; }
+    if (r.charges <= 0 || r.dashT > 0) { if (r.charges <= 0) floatText(r.x, r.y - 80, `Dash in ${Math.ceil(r.refillT - r.refill)}s`, '#ffffffaa'); return; }
     r.charges--; r.dashT = DASH_T; r.brakeT = 0; G.stats.dashes++;
     play('dash'); shake(3); radioLine('dash', 'hunter'); burst(r.x - 10, r.y - 28, COLORS.p1, 12, 120, 60, 2.5);
   } else if (action === 'brake') {
@@ -1109,7 +1135,9 @@ function caught(r, reason) {
   G.stats.catches++;
   if (reason === 'fell') G.stats.falls++;
   if (reason === 'fell' && worldOf(G.levelIdx) === 'harbour') { burst(r.x, H - 10, '#9fd3ffee', 26, 260, 420, 3); burst(r.x, H - 10, '#ffffffcc', 12, 140, 300, 2); play('splash'); }
-  if (!G.tut) r.lives--;   // mistakes during the tutorial are free
+  const saved = !G.tut && !G.demo && r.shield > 0 && G.mode === 'solo'; // Second chance (shop): first slip is free
+  if (saved) { r.shield--; G.stats.shieldSaves = (G.stats.shieldSaves || 0) + 1; }
+  if (!G.tut && !saved) r.lives--;   // mistakes during the tutorial are free
   if (G.demo) { // home-screen chase: never ends, just put the runner back on a roof ahead
     r.lives = 99; r.hunterDist = 110; r.streak = 0;
     if (reason === 'fell') {
@@ -1123,7 +1151,7 @@ function caught(r, reason) {
   if (!G.quiet) { G.bullet = 0; G.counter = null; }
   breakCombo(r);
   const who = G.mode === 'duo' ? `P${r.i + 1}: ` : '';
-  showToast(`${who}${reason === 'fell' ? 'Fell!' : 'Caught!'}`, 1.5, true);
+  showToast(saved ? '🛡 Second chance! No life lost' : `${who}${reason === 'fell' ? 'Fell!' : 'Caught!'}`, 1.5, !saved);
   if (r.lives <= 0) {
     r.alive = false;
     if (G.mode === 'solo') { G.lives = 0; setTimeout(() => finishSolo(false), 700); G.screen = 'ending'; }
@@ -1152,9 +1180,9 @@ function updateRunner(r, dt) {
   r.slideT = Math.max(0, r.slideT - dt);
   r.wallT = Math.max(0, r.wallT - dt);
   r.dashT = Math.max(0, r.dashT - dt);
-  if (r.charges < MAX_CHARGES) { // dash refills over time
+  if (r.charges < r.maxCharges) { // dash refills over time
     r.refill += dt;
-    if (r.refill >= DASH_REFILL) { r.refill = 0; r.charges++; if (!G.demo) { G.dashPop = 0.6; play('charge'); } }
+    if (r.refill >= r.refillT) { r.refill = 0; r.charges++; if (!G.demo) { G.dashPop = 0.6; play('charge'); } }
   } else r.refill = 0;
   r.brakeT = Math.max(0, r.brakeT - dt);
   r.rollT = Math.max(0, r.rollT - dt);
@@ -1311,7 +1339,9 @@ function updateRunner(r, dt) {
     for (const it of roof.items) {
       if (r.taken.has(it.id)) continue;
       if (it.x < r.x - 40) { if (it.type === 'loot' && !it.missed) { it.missed = true; G.stats.lootMissed++; } continue; }
-      if (Math.abs(it.x - r.x) < 28 && it.y > r.y - h - 24 && it.y < r.y + 12) {
+      const reach = it.type === 'loot' ? r.magnet : 0, up = it.type === 'loot' ? r.magnetUp : 0; // Cash magnet (shop)
+      if (Math.abs(it.x - r.x) < 28 + reach && it.y > r.y - h - 24 - up && it.y < r.y + 12) {
+        if (reach && Math.abs(it.x - r.x) >= 28) burst(it.x, it.y, '#7ff0b5', 5, 120, 60, 2); // pulled in
         r.taken.add(it.id);
         if (it.type === 'loot') { r.loot++; G.stats.loot++; if (G.mode === 'solo' && !G.demo) G.score += 50; G.cashPop = 0.35; burst(it.x, it.y, '#f5c542', 8, 160, 120, 2.5); play('coin'); addStyle(r, 0, 'Cash'); }
         else { r.hunterDist = Math.min(HUNTER_MAX, r.hunterDist + 120); showToast('💨 Smoke bomb! The Hunter lost sight of you.', 2); }
@@ -2095,7 +2125,7 @@ function drawHUD() {
   ctx.textBaseline = 'alphabetic';
   if (G.mode !== 'duo') {
     const r = me();
-    for (let i = 0; i < 3; i++) drawHeart(26 + i * 24, 16, i < r.lives);
+    for (let i = 0; i < Math.max(3, G.livesAtStart || 3, r.lives); i++) drawHeart(26 + i * 24, 16, i < r.lives);
     drawHunterMeter(16, 40, r, 104);
     if (G.mode !== 'solo') drawRaceHUD(r, HUD_R);
     else {
@@ -2194,11 +2224,11 @@ function drawDashButton(r) {
   ctx.fillStyle = on ? 'rgba(139,233,255,0.35)' : 'rgba(20,15,34,0.72)';
   ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU); ctx.fill();
   ctx.lineWidth = 3; ctx.strokeStyle = ready ? COLORS.sodium : 'rgba(255,255,255,0.2)'; ctx.stroke();
-  for (let i = 0; i < MAX_CHARGES; i++) { // charge pips round the rim, the next one filling up
+  for (let i = 0; i < r.maxCharges; i++) { // charge pips round the rim, the next one filling up
     const a0 = -Math.PI / 2 + (i - 1) * 0.5 - 0.2, a1 = a0 + 0.4;
     ctx.lineWidth = 5; ctx.lineCap = 'round';
     ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 8, a0, a1); ctx.stroke();
-    const f = i < r.charges ? 1 : i === r.charges ? r.refill / DASH_REFILL : 0;
+    const f = i < r.charges ? 1 : i === r.charges ? r.refill / r.refillT : 0;
     if (f > 0) { ctx.strokeStyle = i < r.charges ? COLORS.sodium : '#ffb54788'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 8, a0, a0 + 0.4 * f); ctx.stroke(); }
   }
   ctx.lineCap = 'butt';
@@ -2387,8 +2417,8 @@ load3d();
 // ---------------------------------------------------------------- UI wiring
 function show(id) { $(id).classList.remove('hidden'); }
 function hide(id) { $(id).classList.add('hidden'); }
-function hideAll() { ['menu', 'intro', 'pause', 'result', 'howtoSheet', 'mpSheet', 'stagesSheet', 'settingsSheet', 'missionsSheet'].forEach(hide); }
-const openSheets = () => ['stagesSheet', 'settingsSheet', 'missionsSheet', 'mpSheet', 'howtoSheet'].filter((id) => !$(id).classList.contains('hidden'));
+function hideAll() { ['menu', 'intro', 'pause', 'result', 'howtoSheet', 'mpSheet', 'stagesSheet', 'settingsSheet', 'missionsSheet', 'shopSheet'].forEach(hide); }
+const openSheets = () => ['stagesSheet', 'settingsSheet', 'missionsSheet', 'shopSheet', 'mpSheet', 'howtoSheet'].filter((id) => !$(id).classList.contains('hidden'));
 
 function setButtons(list) {
   const box = $('resultButtons');
@@ -2407,6 +2437,65 @@ const LEVEL_BLURB = ['Sunset, domes and kites', 'Night, glass skyscrapers', 'Rai
 const starsHTML = (n) => [0, 1, 2].map((k) => `<i class="${k < n ? 'on' : ''}">★</i>`).join('');
 const ICON_HOME = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z" fill="currentColor"/></svg>';
 const ICON_RETRY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 1-6.6 4.7l2 .7A5 5 0 1 0 12 7v3L7 6l5-4z" fill="currentColor"/></svg>';
+
+// ---------------------------------------------------------------- shop screen
+let shopAdvice = null, adviceKey = '';
+function renderShop() {
+  const s = shopState(), cash = store.get('rg_cash', 0), stars = totalStars();
+  $('shopCash').textContent = cash;
+  $('shopItems').innerHTML = SHOP.map((it) => {
+    const lv = it.kind === 'upgrade' ? s.upg[it.id] || 0 : s.lives;
+    const cost = nextCost(it.id, s), maxed = cost == null;
+    const steps = it.kind === 'upgrade' ? it.costs.map((_, k) => `<i class="${k < lv ? 'on' : ''}"></i>`).join('') : `<em>${lv ? `${lv} in your bag` : ''}</em>`;
+    const what = maxed ? (it.kind === 'upgrade' ? 'Maxed out' : 'Bag full (3)') : it.desc[it.kind === 'upgrade' ? lv : 0];
+    const tip = shopAdvice?.pick === it.id ? ' advised' : '';
+    return `<li class="shop-it${tip}"><span class="si" aria-hidden="true">${it.icon}</span>
+      <span class="st"><b>${it.name}</b><small>${what}</small><span class="lv">${steps}</span></span>
+      ${maxed ? '<span class="sm">✓</span>' : `<button class="sb" data-action="buy" data-id="${it.id}" ${cost > cash ? 'disabled' : ''}>${cost} ₹</button>`}</li>`;
+  }).join('');
+  $('shopOutfits').innerHTML = SHOP_OUTFITS.map((o) => {
+    const own = s.outfits.includes(o.id) || (o.stars && stars >= o.stars);
+    const lab = s.equip === o.id ? 'Wearing' : own ? 'Wear' : o.stars ? `${stars}/${o.stars} ★` : `${o.cost} ₹`;
+    const off = !own && (o.stars || o.cost > cash);
+    return `<button class="so${s.equip === o.id ? ' on' : ''}" data-action="outfit" data-id="${o.id}" ${off ? 'disabled' : ''}>
+      <span class="sw" style="--c:${o.color}"></span><b>${o.name}</b><small>${lab}</small></button>`;
+  }).join('');
+  const A = shopAdvice;
+  $('shopAdvice').innerHTML = !A ? '<span class="ah">🧠 The Hunter is sizing you up…</span>'
+    : !A.pick ? `<span class="ah">🧠 ${esc(A.why)}</span>`
+    : `<span class="ah">🧠 Buy <b>${esc(itemById(A.pick)?.name || A.pick)}</b>. ${esc(A.why)}</span><small>${A.source === 'ai' ? `Advice by ${esc(A.ai || 'AI')}` : 'Advice by the game\u2019s rules (AI offline)'} · upgrades work in solo runs</small>`;
+}
+async function loadShopAdvice() {
+  const s = shopState(), cash = store.get('rg_cash', 0);
+  const key = JSON.stringify([s.upg, s.lives, cash]);
+  if (key === adviceKey && shopAdvice) return;
+  adviceKey = key; shopAdvice = null; renderShop();
+  try {
+    const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 8000);
+    const res = await fetch('/api/shop', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ profile: store.get('rg_profile', null), owned: { upg: s.upg, lives: s.lives }, cash }), signal: ctrl.signal });
+    clearTimeout(tm);
+    if (res.ok) shopAdvice = await res.json();
+  } catch { /* offline: no advice line */ }
+  if (!shopAdvice) shopAdvice = { source: 'rules', pick: null, why: 'Spend your cash on what you trip over most.' };
+  if (!$('shopSheet').classList.contains('hidden')) renderShop();
+}
+function openShop() { renderShop(); show('shopSheet'); loadShopAdvice(); }
+function buyItem(id) {
+  const s = shopState(), cash = store.get('rg_cash', 0), it = itemById(id), cost = nextCost(id, s);
+  if (!it || cost == null || cost > cash) return;
+  store.set('rg_cash', cash - cost);
+  if (it.kind === 'upgrade') s.upg[id] = (s.upg[id] || 0) + 1; else s.lives = (s.lives || 0) + 1;
+  saveShop(s); play('coin');
+  refreshMenu(); renderShop(); loadShopAdvice();
+}
+function pickOutfit(id) {
+  const s = shopState(), o = SHOP_OUTFITS.find((x) => x.id === id), cash = store.get('rg_cash', 0);
+  if (!o) return;
+  const own = s.outfits.includes(id) || (o.stars && totalStars() >= o.stars);
+  if (!own) { if (o.stars || o.cost > cash) return; store.set('rg_cash', cash - o.cost); s.outfits = [...s.outfits, id]; play('coin'); }
+  s.equip = id; saveShop(s);
+  refreshMenu(); renderShop();
+}
 
 function refreshMenu() {
   $('bestScore').textContent = store.get('rg_best', 0);
@@ -2470,7 +2559,10 @@ document.addEventListener('click', (e) => {
   if (a === 'replayTutorial') { localStorage.removeItem('rg_tut_done'); hide('howtoSheet'); hide('settingsSheet'); return; }
   if (a === 'settings') { show('settingsSheet'); return; }
   if (a === 'stages') { show('stagesSheet'); return; }
-  if (a === 'closeSheet') { hide('stagesSheet'); hide('settingsSheet'); hide('missionsSheet'); return; }
+  if (a === 'closeSheet') { hide('stagesSheet'); hide('settingsSheet'); hide('missionsSheet'); hide('shopSheet'); return; }
+  if (a === 'shop') { openShop(); return; }
+  if (a === 'buy') { buyItem(t.dataset.id); return; }
+  if (a === 'outfit') { pickOutfit(t.dataset.id); return; }
   if (a === 'missions') { renderMissions(); show('missionsSheet'); return; }
   if (a === 'ctrl') { G.ctrl = t.dataset.ctrl === 'zones' ? 'zones' : 'swipe'; localStorage.setItem('rg_controls', G.ctrl); syncCtrl(); return; }
   if (mpAction(a, t)) return;

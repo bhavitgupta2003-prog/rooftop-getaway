@@ -945,3 +945,49 @@ h3 { color: var(--muted); font-size: 14px; margin-top: 18px; }
   .gm-head h2, #mpSheet h2 { font-size: 26px; }
   .gm-mlist { gap: 8px; }
 }
+
+/* ---------- shop: open rows, no cards. Buy buttons are the only shapes. */
+.gm-panel.gm-shop { width: min(680px, 100%); }
+.gm-shop .gm-head { gap: 14px; }
+.gm-shop .gm-head h2 { flex: 1; }
+.shop-cash { display: inline-flex; align-items: center; gap: 6px; font: 400 24px var(--game); color: #fff; text-shadow: var(--lift); }
+.shop-cash .coin { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: linear-gradient(#7ff0b5, #2fb978); color: #0d3b26; font: 400 16px var(--game); font-style: normal; text-shadow: none; }
+.shop-advice { margin: 0 0 14px; display: grid; gap: 2px; }
+.shop-advice .ah { font: 600 17px/1.35 var(--ui); color: #fff; text-shadow: var(--lift); }
+.shop-advice .ah b { color: #ffd24a; }
+.shop-advice small { font: 600 12.5px var(--ui); color: var(--muted); }
+.shop-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.shop-it { display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: 12px; }
+.shop-it .si { font-size: 28px; text-align: center; filter: drop-shadow(0 2px 6px rgba(0,0,0,.6)); }
+.shop-it .st { display: grid; gap: 2px; min-width: 0; }
+.shop-it .st b { font: 400 19px var(--game); color: #fff; text-shadow: var(--lift); letter-spacing: .02em; }
+.shop-it .st small { font: 600 13.5px var(--ui); color: var(--soft); }
+.shop-it .lv { display: flex; gap: 4px; align-items: center; }
+.shop-it .lv i { width: 18px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.2); }
+.shop-it .lv i.on { background: #ffd24a; }
+.shop-it .lv em { font: 600 12px var(--ui); font-style: normal; color: #7ff0b5; }
+.shop-it.advised .st b { color: #ffd24a; }
+.shop-it.advised .st b::after { content: "AI pick"; margin-left: 10px; font: 700 11px var(--ui); letter-spacing: .06em; text-transform: uppercase; color: #140f22; background: #ffd24a; padding: 2px 7px; border-radius: 999px; vertical-align: 3px; text-shadow: none; }
+.shop-it .sm { font: 400 22px var(--game); color: #39d98a; padding: 0 14px; }
+.sb { min-width: 92px; min-height: 42px; padding: 0 14px; border: 0; border-radius: 999px; cursor: pointer; font: 400 19px var(--game); color: #3a1d00;
+  background: linear-gradient(180deg, #ffe066, #ffa726); box-shadow: 0 4px 0 #b35a00; touch-action: manipulation; }
+.sb:disabled { cursor: not-allowed; color: rgba(255,255,255,.55); background: rgba(255,255,255,.12); box-shadow: none; }
+.sb:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 #b35a00; }
+.shop-h { margin: 18px 0 8px; font: 400 20px var(--game); color: #fff; text-transform: uppercase; text-shadow: var(--lift); }
+.shop-outfits { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+.so { display: grid; justify-items: center; gap: 3px; padding: 2px; border: 0; background: none; cursor: pointer; color: #fff; }
+.so .sw { width: 42px; height: 42px; border-radius: 50%; background: var(--c); box-shadow: 0 3px 0 var(--edge), inset 0 -6px 0 rgba(0,0,0,.18); }
+.so.on .sw { outline: 3px solid #ffd24a; outline-offset: 3px; }
+.so b { font: 400 14px var(--game); text-shadow: var(--lift); }
+.so small { font: 600 12px var(--ui); color: var(--soft); }
+.so.on small { color: #ffd24a; }
+.so:disabled { cursor: not-allowed; opacity: .55; }
+@media (max-height: 430px) {
+  .shop-advice { margin-bottom: 8px; } .shop-advice .ah { font-size: 14.5px; }
+  .shop-items { gap: 6px; }
+  .shop-it { grid-template-columns: 32px 1fr auto; gap: 8px; } .shop-it .si { font-size: 22px; }
+  .shop-it .st b { font-size: 16px; } .shop-it .st small { font-size: 12px; }
+  .sb { min-height: 34px; min-width: 76px; font-size: 16px; }
+  .shop-h { margin: 10px 0 4px; font-size: 16px; }
+  .so .sw { width: 32px; height: 32px; } .so b { font-size: 12.5px; }
+}

@@ -406,6 +406,7 @@ const hoodie = (top, topFar, topShade, rim) => ({ ...OUTFITS.runner, top, topFar
 OUTFITS.p2 = hoodie('#e8892e', '#b86a20', '#8f5218', 'rgba(255,200,140,0.55)');
 OUTFITS.p3 = hoodie('#3fb36c', '#2e8a53', '#236b40', 'rgba(160,255,200,0.5)');
 OUTFITS.p4 = hoodie('#b45ad0', '#8d43a6', '#6d3482', 'rgba(240,170,255,0.5)');
+OUTFITS.gold = { ...hoodie('#e8b923', '#b98c12', '#94700e', 'rgba(255,236,150,0.6)'), accent: '#fff3b0' }; // shop: all 9 stars
 OUTFITS.bot = { ...hoodie('#5d6578', '#474e5e', '#383e4b', 'rgba(200,220,255,0.5)'), accent: '#ffd23a', shoe: '#2a2e38', shoeFar: '#1f222a' };
 
 // Light comes from the moon/sun, up and behind the camera on the left. LIGHT is in the
